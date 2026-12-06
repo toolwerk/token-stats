@@ -12,7 +12,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "TokenStatsCore"),
-        // Reine Funktionen ohne App-Host: läuft mit `swift test` auch ohne Xcode.
+        // Läuft mit den Command Line Tools (`swift test`), ohne Xcode und ohne App als Test-Host.
         .testTarget(name: "TokenStatsCoreTests", dependencies: ["TokenStatsCore"]),
     ]
 )

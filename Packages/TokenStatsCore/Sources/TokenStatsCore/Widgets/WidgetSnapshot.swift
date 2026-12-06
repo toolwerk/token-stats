@@ -43,21 +43,33 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     public static let currentVersion = 1
     public static let fileName = "widgets.json"
 
+    /// Ein Konto eines Anbieters (SPEC §6 „Mehrere Konten“); bei einem Konto je Anbieter
+    /// ist `id` die Anbieter-ID, sonst `claude@<hash>`.
     public struct Provider: Codable, Equatable, Sendable, Identifiable {
         public var id: String
+        /// Titel wie im Tab: „Claude“ oder „Claude · frank“.
         public var name: String
         public var snapshot: ProviderSnapshot?
         public var isRateLimited: Bool
         /// Fehler oder Hinweis der App, z. B. „Anmeldung abgelaufen“.
         public var message: String?
+        /// Anbieter-ID und -Name; fehlen in Dateien von vor den Konten, dann gilt `id` bzw. `name`.
+        public var kind: String?
+        public var kindName: String?
 
-        public init(id: String, name: String, snapshot: ProviderSnapshot?, isRateLimited: Bool = false, message: String? = nil) {
+        public init(id: String, name: String, snapshot: ProviderSnapshot?, isRateLimited: Bool = false, message: String? = nil,
+                    kind: String? = nil, kindName: String? = nil) {
             self.id = id
             self.name = name
             self.snapshot = snapshot
             self.isRateLimited = isRateLimited
             self.message = message
+            self.kind = kind
+            self.kindName = kindName
         }
+
+        public var providerKind: String { kind ?? id }
+        public var providerName: String { kindName ?? name }
     }
 
     public struct Usage: Codable, Equatable, Sendable {
@@ -81,20 +93,51 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     /// Installierte Anbieter, alphabetisch wie die Tabs.
     public var providers: [Provider]
     public var usage: [Usage]
+    /// Letzte bekannte Titel aller Konten, auch ausgeblendeter und entfernter, Konto-ID → Titel.
+    /// Damit nennt die Widget-Auswahl ein verschwundenes Konto beim Namen statt `claude@…`.
+    /// Optional: Dateien von vor den Konten bleiben lesbar.
+    public var accountNames: [String: String]?
 
-    public init(writtenAt: Date = .now, machine: String? = nil, showMoney: Bool, providers: [Provider], usage: [Usage]) {
+    public init(writtenAt: Date = .now, machine: String? = nil, showMoney: Bool, providers: [Provider], usage: [Usage],
+                accountNames: [String: String]? = nil) {
         version = Self.currentVersion
         self.writtenAt = writtenAt
         self.machine = machine
         self.showMoney = showMoney
         self.providers = providers
         self.usage = usage
+        self.accountNames = accountNames
     }
 
     // MARK: Abfragen
 
+    /// Das Konto mit dieser ID. Eine Anbieter-ID (`claude`) ist die des Standardkontos;
+    /// `claude@knappstes` ist das knappste Konto des Anbieters (`LimitsAccounts`).
+    /// Ist das Standardkonto ausgeblendet, weicht `claude` auf das knappste Konto des Anbieters
+    /// aus (Sven, Antwort auf die offenen Fragen zu PR #5). Fehlt ein weiteres Konto
+    /// (`claude@<hash>`, ausgeblendet oder Ordner weg), ist das Ergebnis `nil` – das Widget
+    /// nennt es dann beim Namen, statt still ein anderes zu zeigen.
     public func provider(_ id: String) -> Provider? {
-        providers.first { $0.id == id }
+        if let exact = providers.first(where: { $0.id == id }) { return exact }
+        let kind = LimitsAccounts.tightestKind(id) ?? (id.contains("@") ? nil : id)
+        guard let kind else { return nil }
+        return providers.filter { $0.providerKind == kind }.enumerated().max { a, b in
+            let pa = a.element.snapshot?.tightestWindow?.percent ?? -1, pb = b.element.snapshot?.tightestWindow?.percent ?? -1
+            return pa != pb ? pa < pb : a.offset > b.offset
+        }?.element
+    }
+
+    /// Zeigt `id` gerade ein anderes Konto als das gewählte – „knappstes Konto“ oder ein
+    /// ausgeblendetes Standardkonto, für das das knappste einspringt?
+    public func showsTightestInstead(of id: String) -> Bool {
+        if LimitsAccounts.tightestKind(id) != nil { return true }
+        return !id.contains("@") && id != LimitsAccounts.tightestID
+            && !providers.contains { $0.id == id } && provider(id) != nil
+    }
+
+    /// Anzeigename eines Anbieters ohne Konto, für den Verbrauch.
+    public func providerName(kind: String) -> String? {
+        providers.first { $0.providerKind == kind }?.providerName
     }
 
     /// Das knappste Limit über alle Anbieter.

@@ -39,10 +39,11 @@ public enum WidgetReload {
     }
 
     /// Inhaltliche Änderung an Limits oder Anzeige: Fenster, Prozente, Reset-Zeiten, Konto,
-    /// Extras, Fehler/Hinweis, Rate-Limit, Geld-Einstellung, Mac-Name. Reine Abrufzeitpunkte
+    /// Extras, Fehler/Hinweis, Rate-Limit, Geld-Einstellung, Mac-Name, gemerkte Kontonamen
+    /// (ein fehlendes Konto nennt das Widget beim letzten Namen). Reine Abrufzeitpunkte
     /// (`ProviderSnapshot.fetchedAt`, `WidgetSnapshot.writtenAt`) zählen nicht.
     public static func limitsChanged(from old: WidgetSnapshot, to new: WidgetSnapshot) -> Bool {
-        if old.showMoney != new.showMoney || old.machine != new.machine { return true }
+        if old.showMoney != new.showMoney || old.machine != new.machine || old.accountNames != new.accountNames { return true }
         guard old.providers.count == new.providers.count else { return true }
         return zip(old.providers, new.providers).contains { !sameContent($0, $1) }
     }

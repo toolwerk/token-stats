@@ -310,15 +310,24 @@ struct HeaderDetail: Equatable {
     var paused = false
 
     /// Pflichtdetail, das in keiner Stufe wegfallen darf – etwa „knappstes Konto“ beim
-    /// eigenen Eintrag „Claude – knappstes Konto“ (kommt mit PR #2).
+    /// eigenen Eintrag „Claude – knappstes Konto“ (SPEC §6 „Mehrere Konten“). Steht vor allem
+    /// anderen und bleibt auch bei `with(prefix:)` und „Abfrage pausiert“ erhalten.
+    var tag: String?
+    /// Detail als Pflicht markieren, ohne eigenes Etikett.
     var required = false
 
-    /// Pflichtdetail: „Abfrage pausiert“ oder ein als Pflicht markiertes Detail.
-    var isRequired: Bool { paused || required }
-    var isEmpty: Bool { prefix == nil && text == nil && !paused }
+    /// Pflichtdetail: „Abfrage pausiert“, ein Etikett oder ein als Pflicht markiertes Detail.
+    var isRequired: Bool { paused || required || tag != nil }
+    var isEmpty: Bool { tag == nil && prefix == nil && text == nil && !paused }
 
     static func plan(_ plan: String?, paused: Bool) -> HeaderDetail {
         HeaderDetail(prefix: nil, text: paused ? nil : plan, paused: paused)
+    }
+
+    func tagged(_ tag: String?) -> HeaderDetail {
+        var copy = self
+        copy.tag = tag
+        return copy
     }
 
     func with(prefix: String) -> HeaderDetail {
@@ -329,6 +338,7 @@ struct HeaderDetail: Equatable {
 
     var textView: Text {
         var parts: [Text] = []
+        if let tag { parts.append(Text(tag)) }
         if let prefix { parts.append(Text(prefix)) }
         if paused {
             parts.append(Text(Image(systemName: "pause.fill")).font(.system(size: 9)) + Text(" Abfrage pausiert"))
@@ -611,8 +621,29 @@ struct FailureNote: View {
     var lines = 4
 
     var body: some View {
-        CappedText(text: (warningSymbol() + Text(" ") + Text(message).token(font).foregroundStyle(.secondary)),
-                   font: font, lines: lines)
+        // Passt der volle Hinweis nicht, steht eine kürzere Fassung da, die den Weg zur Lösung
+        // nennt (`CommandSplit.shortVariants`, PR #5) – nie ein abgeschnittener Satz.
+        ViewThatFits(in: .vertical) {
+            ForEach(CommandSplit.shortVariants(message), id: \.self) { variant in
+                note(variant)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func note(_ text: String) -> some View {
+        if CommandSplit.parts(text).contains(where: { if case .command = $0 { return true } else { return false } }) {
+            // Befehle stehen als eigene Monospace-Zeile und brechen nie mitten im Wort (SPEC §6).
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                warningSymbol() + Text(" ")
+                CommandText(text)
+                    .font(font.font(nil))
+                    .foregroundStyle(.secondary)
+            }
+        } else {
+            CappedText(text: (warningSymbol() + Text(" ") + Text(text).token(font).foregroundStyle(.secondary)),
+                       font: font, lines: lines)
+        }
     }
 }
 

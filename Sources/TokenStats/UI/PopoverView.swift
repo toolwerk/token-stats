@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import TokenStatsCore
 
@@ -8,7 +9,10 @@ struct PopoverView: View {
     let settings: AppSettings
     let openSettings: () -> Void
 
+    /// Gewähltes Konto (bzw. Anbieter-ID aus einem Widget-Link).
     @State private var selectedID: String?
+    /// Zuletzt gewähltes Konto je Anbieter – ein Klick auf den Anbieter-Tab kehrt dorthin zurück.
+    @State private var chosen: [String: String] = [:]
     /// Beim Öffnen steht immer „Limits“ – die Auswahl wird absichtlich nicht gemerkt.
     @State private var page: Page
 
@@ -26,31 +30,44 @@ struct PopoverView: View {
     }
 
     static let width: CGFloat = 372
-    static let maxVisibleTabs = 4
     /// Seitenrand aller Blöcke im Popover.
     static let inset: CGFloat = 16
 
     var body: some View {
-        let providers = store.sortedProviders
-        // Beim Öffnen ist der knappste Anbieter aktiv, die Tab-Reihenfolge bleibt fest.
+        // Ein Tab je Anbieter auf beiden Seiten, damit beim Seitenwechsel nichts springt
+        // (SPEC §3.2). Die Konten wählt die Kontoleiste darunter, nur auf „Limits“.
+        let accounts = store.sortedProviders
+        let kinds = Self.firstPerKind(accounts)
+        // Beim Öffnen ist das knappste Konto aktiv, die Reihenfolge bleibt fest.
         let activeID = selectedID ?? store.tightest?.providerID
-        let selected = providers.first { $0.id == activeID } ?? providers.first
+        let active = accounts.first { $0.id == activeID }
+            ?? accounts.first { $0.kind == activeID }
+            ?? accounts.first
+        let selected = page == .usage ? kinds.first { $0.kind == active?.kind } : active
 
         VStack(spacing: 0) {
             header
-            if providers.isEmpty {
+            if kinds.isEmpty {
                 emptyState
             } else {
-                tabBar(providers, selected: selected?.id)
+                tabBar(kinds, activeKind: active?.kind)
+                if page == .limits, let kind = active?.kind, store.accounts(ofKind: kind).count > 1 {
+                    accountBar(store.accounts(ofKind: kind), selected: active?.id)
+                }
                 Divider()
                 if let selected {
                     ProviderPage(
                         provider: selected,
+                        title: page == .usage ? selected.displayName : store.title(for: selected),
                         page: page,
                         state: store.states[selected.id] ?? .init(),
+                        problem: page == .limits ? store.problem(for: selected) : nil,
                         isLoading: store.loading.contains(selected.id),
                         consumption: consumption,
-                        showMoney: settings.showMoney
+                        showMoney: settings.showMoney,
+                        subscription: subscription(kind: selected.kind),
+                        accountCount: store.accounts(ofKind: selected.kind).count,
+                        openSettings: openSettings
                     )
                 }
             }
@@ -62,6 +79,19 @@ struct PopoverView: View {
             // ⌘, öffnet die Einstellungen, solange das Popover offen ist.
             Button("", action: openSettings).keyboardShortcut(",", modifiers: .command).hidden()
         }
+    }
+
+    static func firstPerKind(_ providers: [any UsageProvider]) -> [any UsageProvider] {
+        var seen: Set<String> = []
+        return providers.filter { seen.insert($0.kind).inserted }
+    }
+
+    /// Abo-Preis aller Konten eines Anbieters zusammen – zwei Max-Abos sind 400 $, nicht 200 $.
+    private func subscription(kind: String) -> Int? {
+        let prices = store.accounts(ofKind: kind).compactMap {
+            SubscriptionPrice.dollars(provider: kind, plan: store.states[$0.id]?.snapshot?.account?.plan)
+        }
+        return prices.isEmpty ? nil : prices.reduce(0, +)
     }
 
     // MARK: Kopf
@@ -80,21 +110,23 @@ struct PopoverView: View {
 
     // MARK: Tabs
 
-    private func tabBar(_ providers: [any UsageProvider], selected: String?) -> some View {
-        let visible = providers.prefix(Self.maxVisibleTabs)
-        let overflow = providers.dropFirst(Self.maxVisibleTabs)
+    private func tabBar(_ kinds: [any UsageProvider], activeKind: String?) -> some View {
+        let count = Self.visibleTabCount(kinds.map { ($0.displayName, nil) })
+        let visible = kinds.prefix(count)
+        let overflow = kinds.dropFirst(count)
         return HStack(spacing: 2) {
-            ForEach(visible, id: \.id) { provider in
+            ForEach(visible, id: \.kind) { item in
                 TabButton(
-                    title: provider.displayName,
-                    severity: store.states[provider.id]?.snapshot?.tightestWindow?.severity,
-                    isActive: provider.id == selected
-                ) { selectedID = provider.id }
+                    title: item.displayName,
+                    severity: kindSeverity(item.kind),
+                    isActive: item.kind == activeKind
+                ) { select(kind: item.kind) }
             }
+            // „+n“ nur für Anbieter, nie für Konten – Konten stehen in der Kontoleiste.
             if !overflow.isEmpty {
                 Menu("+\(overflow.count)") {
-                    ForEach(overflow, id: \.id) { provider in
-                        Button(provider.displayName) { selectedID = provider.id }
+                    ForEach(overflow, id: \.kind) { item in
+                        Button(item.displayName) { select(kind: item.kind) }
                     }
                 }
                 .menuStyle(.borderlessButton)
@@ -106,10 +138,75 @@ struct PopoverView: View {
         .padding(.horizontal, Self.inset - 10)
     }
 
+    /// Punkt im Anbieter-Tab: das knappste sichtbare Konto des Anbieters.
+    private func kindSeverity(_ kind: String) -> Severity? {
+        store.accounts(ofKind: kind).compactMap { store.states[$0.id]?.snapshot?.tightestWindow }
+            .max { $0.percent < $1.percent }?.severity
+    }
+
+    /// Anbieter-Tab: zuletzt gewähltes Konto des Anbieters, sonst sein knappstes.
+    private func select(kind: String) {
+        let accounts = store.accounts(ofKind: kind)
+        if let last = chosen[kind], accounts.contains(where: { $0.id == last }) {
+            selectedID = last
+            return
+        }
+        selectedID = accounts.max { a, b in
+            (store.states[a.id]?.snapshot?.tightestWindow?.percent ?? -1) < (store.states[b.id]?.snapshot?.tightestWindow?.percent ?? -1)
+        }?.id ?? kind
+    }
+
+    // MARK: Kontoleiste
+
+    /// Chips je Konto unter den Anbieter-Tabs; bricht um, kürzt nichts, kein „+n“.
+    private func accountBar(_ accounts: [any UsageProvider], selected: String?) -> some View {
+        FlowLayout(spacing: 6) {
+            ForEach(accounts, id: \.id) { account in
+                AccountChip(
+                    label: store.label(for: account) ?? account.displayName,
+                    severity: store.states[account.id]?.snapshot?.tightestWindow?.severity,
+                    hasProblem: store.hasProblem(account),
+                    isSelected: account.id == selected
+                ) {
+                    selectedID = account.id
+                    chosen[account.kind] = account.id
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Self.inset)
+        .padding(.top, 8)
+        .padding(.bottom, 10)
+    }
+
+    /// Wie viele Tabs in die Breite passen – gemessen statt fest, weil Konten-Tabs länger sind.
+    static func visibleTabCount(_ titles: [(String, String?)]) -> Int {
+        let available = width - 2 * (inset - 10)
+        let overflowWidth: CGFloat = 40
+        func tabWidth(_ title: String, _ label: String?) -> CGFloat {
+            let bold = NSFont.systemFont(ofSize: 12, weight: .semibold)
+            var text = (title as NSString).size(withAttributes: [.font: bold]).width
+            if let label {
+                text += 4 + (label as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 11)]).width
+            }
+            return ceil(text) + 5 + 5 + 20 + 2
+        }
+        let widths = titles.map(tabWidth)
+        if widths.reduce(0, +) <= available { return titles.count }
+        var used: CGFloat = 0
+        var count = 0
+        for width in widths {
+            guard used + width + overflowWidth <= available else { break }
+            used += width
+            count += 1
+        }
+        return max(count, 1)
+    }
+
     private var emptyState: some View {
         VStack(spacing: 6) {
-            Text("Kein Anbieter gefunden").font(.system(size: 12.5, weight: .semibold))
-            Text("Token Stats sucht nach Claude Code (~/.claude) und Codex (~/.codex).")
+            Text("Kein Konto gefunden").font(.system(size: 12.5, weight: .semibold))
+            Text("Melde dich in Claude Code oder Codex an. Weitere Ordner fügst du in den Einstellungen unter „Konten“ hinzu.")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -131,10 +228,8 @@ struct PopoverView: View {
                         .background(Circle().fill(Color.accentColor))
                     Text(name)
                         .font(.system(size: 11.5, weight: .semibold))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.horizontal, 4)
             }
             Spacer(minLength: 6)
             if let last = store.lastUpdate {
@@ -160,7 +255,8 @@ struct PopoverView: View {
                 openSettings()
             }
         }
-        .padding(.horizontal, Self.inset - 4)
+        // Gleicher Innenabstand links und rechts wie der übrige Inhalt (Dauerregel, Sven).
+        .padding(.horizontal, Self.inset)
         .padding(.vertical, 10)
         .background(.quaternary.opacity(0.5))
     }
@@ -191,6 +287,41 @@ private struct TabButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Ein Konto in der Kontoleiste: Zustandspunkt und Bezeichnung, ungekürzt. Ein Konto mit
+/// Fehler und ohne Stand ist grau und trägt ein „!“ (SPEC §6, Entwurf 27.11.2026).
+private struct AccountChip: View {
+    let label: String
+    let severity: Severity?
+    let hasProblem: Bool
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(hasProblem ? Color.secondary.opacity(0.4) : severity?.color ?? Color.secondary.opacity(0.4))
+                    .frame(width: 6, height: 6)
+                Text(label)
+                    .fixedSize(horizontal: false, vertical: true)
+                if hasProblem {
+                    Text("!").fontWeight(.bold)
+                }
+            }
+            // Gleiche Schrift gewählt und nicht gewählt – sonst springt die Breite der Chips.
+            .font(.system(size: 11.5))
+            .foregroundStyle(hasProblem ? .secondary : isSelected ? .primary : .secondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(RoundedRectangle(cornerRadius: 6).fill(isSelected ? Color.accentColor.opacity(0.12) : Color.clear))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(isSelected ? Color.accentColor : Color.secondary.opacity(0.3)))
+            .contentShape(RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        .help(hasProblem ? "\(label): Fehler, Details auf der Seite" : label)
     }
 }
 
@@ -255,17 +386,27 @@ private struct PageSwitch: View {
 
 private struct ProviderPage: View {
     let provider: any UsageProvider
+    /// „Claude · frank“ auf „Limits“, nur „Claude“ auf „Verbrauch“.
+    let title: String
     let page: Page
     let state: UsageStore.ProviderState
+    /// Satz, warum das Konto nicht abgefragt werden kann (Ordner fehlt, keine Anmeldung).
+    let problem: String?
     let isLoading: Bool
     let consumption: ConsumptionStore
     let showMoney: Bool
+    /// Abo-Preis aller Konten des Anbieters.
+    let subscription: Int?
+    let accountCount: Int
+    let openSettings: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 8) {
-                Text(provider.displayName).font(.system(size: 13, weight: .bold))
-                if let plan = state.snapshot?.account?.plan {
+                Text(title).font(.system(size: 13, weight: .bold)).fixedSize(horizontal: false, vertical: true)
+                if page == .usage, accountCount > 1 {
+                    Text("\(accountCount) Konten").font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                } else if let plan = state.snapshot?.account?.plan {
                     Text(plan).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -281,10 +422,11 @@ private struct ProviderPage: View {
 
             if page == .usage {
                 UsageView(
-                    providerID: provider.id,
+                    providerID: provider.kind,
                     consumption: consumption,
                     showMoney: showMoney,
-                    subscription: SubscriptionPrice.dollars(provider: provider.id, plan: state.snapshot?.account?.plan)
+                    subscription: subscription,
+                    accountCount: accountCount
                 )
             } else {
                 limits
@@ -297,6 +439,21 @@ private struct ProviderPage: View {
 
     @ViewBuilder
     private var limits: some View {
+        if let problem {
+            Label { CommandText(problem) } icon: { Image(systemName: "exclamationmark.triangle") }
+                .font(.system(size: 11))
+                .foregroundStyle(Severity.crit.textColor)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Einstellungen öffnen", action: openSettings)
+        } else {
+            limitsContent
+        }
+    }
+
+    @ViewBuilder
+    private var limitsContent: some View {
+            // Abruffehler (z. B. Anmeldung abgelaufen): nur der Satz, kein „Einstellungen öffnen“ –
+            // den gibt es nur bei Einrichtungsfehlern (oben, `problem`).
             StatusLine(state: state)
 
             if let snapshot = state.snapshot {
@@ -339,9 +496,10 @@ private struct StatusLine: View {
     }
 
     private func label(_ symbol: String, _ text: String, _ severity: Severity?) -> some View {
-        Label(text, systemImage: symbol)
+        Label { CommandText(text) } icon: { Image(systemName: symbol) }
             .font(.system(size: 11))
-            .foregroundStyle(severity.map { AnyShapeStyle($0.color) } ?? AnyShapeStyle(.secondary))
+            // Satz in der Textfarbe (≥ 4,5:1), wie der Einrichtungsfehler darüber und das Windows-Popup.
+            .foregroundStyle(severity.map { AnyShapeStyle($0.textColor) } ?? AnyShapeStyle(.secondary))
             .fixedSize(horizontal: false, vertical: true)
     }
 }

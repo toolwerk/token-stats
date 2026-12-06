@@ -120,8 +120,9 @@ public struct UsageWidgetView: View {
     }
 
     private var title: WidgetTitle {
+        // Verbrauch gilt je Anbieter, nicht je Konto: „Claude“, nie „Claude · Privat“ (SPEC §6).
         // Gewählter Anbieter ohne Stand: sein Anzeigename, nie die Kennung.
-        WidgetTitle(provider.map { ProviderName.display($0, in: snapshot) } ?? "Verbrauch")
+        WidgetTitle(provider.map { snapshot?.providerName(kind: $0) ?? ProviderName.display($0) } ?? "Verbrauch")
     }
 
     @ViewBuilder
@@ -486,9 +487,15 @@ public struct LimitsWidgetView: View {
             case .extraLarge: LimitsExtraLarge(snapshot: snapshot, now: now)
             case .medium, .small:
                 if let shown = Self.resolve(snapshot, provider: provider) {
-                    LimitsSingle(snapshot: snapshot, provider: shown, medium: size == .medium, now: now)
+                    LimitsSingle(snapshot: snapshot, provider: shown, medium: size == .medium, now: now,
+                                 tag: Self.selectionTag(snapshot, provider: provider))
+                } else if let provider {
+                    // Gewähltes Konto steht nicht im Stand: beim Namen nennen, nie als `claude@…`.
+                    LimitsSingle.missing(snapshot: snapshot,
+                                         name: WidgetTitle(LimitsAccounts.choice(for: provider, in: snapshot).title),
+                                         message: LimitsAccounts.missingMessage)
                 } else {
-                    LimitsSingle.missing(snapshot: snapshot, name: provider.map { WidgetTitle(ProviderName.display($0, in: snapshot)) })
+                    LimitsSingle.missing(snapshot: snapshot, name: nil, message: noDataMessage)
                 }
             }
         } else {
@@ -499,9 +506,17 @@ public struct LimitsWidgetView: View {
     /// Welcher Anbieter gezeigt wird: der gewählte – mit mehreren Konten (PR #2) dessen
     /// Standardkonto, das die ID des Anbieters behält (Variante B, Sven 27.11.2026) – oder bei
     /// „Knappstes Limit“ der mit dem knappsten Limit, sonst der erste mit Stand.
-    public static func resolve(_ snapshot: WidgetSnapshot, provider: String?) -> WidgetSnapshot.Provider? {
+    /// Ein gewähltes Konto, das nicht im Stand steht, ergibt `nil` (kein stiller Wechsel).
+    public nonisolated static func resolve(_ snapshot: WidgetSnapshot, provider: String?) -> WidgetSnapshot.Provider? {
         if let provider { return snapshot.provider(provider) }
         return snapshot.tightest?.provider ?? snapshot.providers.first { $0.snapshot != nil } ?? snapshot.providers.first
+    }
+
+    /// Pflichtdetail bei „Claude – knappstes Konto“: Das gezeigte Konto wechselt von selbst
+    /// (auch, wenn ein ausgeblendetes Standardkonto durch das knappste ersetzt wird).
+    nonisolated static func selectionTag(_ snapshot: WidgetSnapshot, provider: String?) -> String? {
+        guard let provider, snapshot.showsTightestInstead(of: provider) else { return nil }
+        return "knappstes\u{00A0}Konto"
     }
 }
 
@@ -511,25 +526,27 @@ private struct LimitsSingle: View {
     let provider: WidgetSnapshot.Provider
     let medium: Bool
     let now: Date
+    /// „knappstes Konto“ als Pflichtdetail, wenn das gezeigte Konto von selbst wechselt.
+    var tag: String? = nil
 
-    /// Gewählter Anbieter ist nicht (mehr) installiert.
-    static func missing(snapshot: WidgetSnapshot, name: WidgetTitle?) -> some View {
+    /// Gewähltes Konto bzw. gewählter Anbieter steht nicht (mehr) im Stand.
+    static func missing(snapshot: WidgetSnapshot, name: WidgetTitle?, message: String) -> some View {
         let title = name ?? WidgetTitle("Limits")
         return StageLadder {
             Stage(snapshot: snapshot) {
                 HeaderLine(title: title, detail: nil, severity: nil)
-            } content: { FailureNote(message: noDataMessage) }
+            } content: { FailureNote(message: message) }
         } last: {
             Stage(snapshot: snapshot) {
                 HeaderWrapped(title: .wrapping(titleText(title, .title), words: titleWords(title)), detail: nil, severity: nil)
-            } content: { FailureNote(message: noDataMessage) }
+            } content: { FailureNote(message: message) }
         }
     }
 
     var body: some View {
         let title = WidgetTitle(provider.name)
         let severity = provider.snapshot?.tightestWindow?.severity
-        let detail = HeaderDetail.plan(provider.snapshot?.account?.plan, paused: provider.isRateLimited)
+        let detail = HeaderDetail.plan(provider.snapshot?.account?.plan, paused: provider.isRateLimited).tagged(tag)
         if let windows = provider.snapshot?.windows, !windows.isEmpty {
             ladder(windows: windows, title: title, detail: detail, severity: severity)
         } else {
@@ -619,6 +636,8 @@ private struct LimitsSingle: View {
         title.account == nil ? detail : detail.with(prefix: title.provider)
     }
 
+    private var tagOnly: HeaderDetail? { tag.map { HeaderDetail(tag: $0) } }
+
     /// F1: Kopf und Hinweis („Anmeldung abgelaufen …“) statt Metern.
     private func failure(title: WidgetTitle, detail: HeaderDetail) -> some View {
         let message = provider.message ?? noDataMessage
@@ -627,15 +646,16 @@ private struct LimitsSingle: View {
             Stage(snapshot: snapshot) {
                 HeaderLine(title: title, detail: detail, severity: nil)
             } content: { FailureNote(message: message) }
+            // Ohne Detail – ein Etikett wie „knappstes Konto“ bleibt (Pflichtdetail).
             Stage(snapshot: snapshot) {
-                HeaderLine(title: title, detail: nil, severity: nil)
+                HeaderLine(title: title, detail: tagOnly, severity: nil)
             } content: { FailureNote(message: message) }
             Stage(snapshot: snapshot) {
-                HeaderWrapped(title: wrappedTitle(title), detail: nil, severity: nil)
+                HeaderWrapped(title: wrappedTitle(title), detail: tagOnly, severity: nil)
             } content: { FailureNote(message: message) }
         } last: {
             Stage(snapshot: snapshot) {
-                HeaderWrapped(title: .wrapping(lastTitle(title), words: words), detail: lastDetail(title, HeaderDetail()),
+                HeaderWrapped(title: .wrapping(lastTitle(title), words: words), detail: lastDetail(title, HeaderDetail(tag: tag)),
                               severity: nil, dotInDetail: true)
             } content: { FailureNote(message: message) }
         }
