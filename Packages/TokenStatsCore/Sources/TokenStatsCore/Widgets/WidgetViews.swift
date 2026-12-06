@@ -1,9 +1,18 @@
 import SwiftUI
 
+// Widget-Views „Verbrauch“ und „Limits“ (SPEC §7 „Widgets“). Jede Größe hat eine Stufenleiter
+// von reich nach knapp; `ViewThatFits(in: .vertical)` nimmt die erste, die ganz passt. Kein
+// eigener Außenrand (das System setzt ihn), kein `minimumScaleFactor`, keine „…“.
+
 /// Widget-Größen ohne WidgetKit-Abhängigkeit, damit die Views auch in der App (Screenshots)
-/// und später auf iOS gerendert werden können.
+/// und auf iOS gerendert werden können. Extragroß gibt es auf dem Mac nur auf dem Schreibtisch.
 public enum WidgetSize: Sendable {
-    case small, medium, large
+    case small, medium, large, extraLarge
+
+    /// Groß und extragroß zeigen alle Konten, klein und mittel genau eines.
+    public var showsAllAccounts: Bool {
+        self == .large || self == .extraLarge
+    }
 }
 
 /// Ohne Daten (App noch nie gestartet) statt Nullwerten.
@@ -11,338 +20,77 @@ public struct WidgetPlaceholder: View {
     public init() {}
 
     public var body: some View {
-        VStack(spacing: 8) {
-            RobotIcon(size: 22)
-            Text("Token Stats öffnen")
-                .font(.system(size: 12, weight: .semibold))
-            Text("Die App liefert den Stand.")
-                .font(.system(size: 10.5))
-                .foregroundStyle(.secondary)
+        VStack(spacing: WidgetSpace.medium) {
+            RobotIcon(size: WidgetMetric.placeholderRobot)
+            VStack(spacing: 2) {
+                Text("Token Stats öffnen").token(.title)
+                Text("Die App liefert den Stand.").token(.note).foregroundStyle(.secondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
-/// Kopfzeile der Widgets: Roboter · Titel · rechts der Zustandspunkt des knappsten Limits.
-///
-/// Nichts wird gekürzt (SPEC §6). Passt nicht alles in eine Zeile, nimmt der Kopf die erste
-/// passende Form: Details unter dem Titel; Titel am „·“ geteilt („Claude“ / „· Kunde A“);
-/// Kontoname zweizeilig mit „Claude · Tarif“ darunter; erst zuletzt freier Umbruch. So hat ein
-/// Kontoname bis 24 Zeichen höchstens zwei Titelzeilen. Die Stufen S1–S8 aus „Widgets
-/// einheitlich“ (#4) ersetzen das später.
-struct WidgetHeader: View {
-    let title: String
-    let detail: String?
+/// Stufenleiter: die erste Stufe, die ganz passt. Die letzte Stufe darf nicht scheitern – sie
+/// wird lieber am Rand abgeschnitten als leer gezeigt, und nur sie darf mitten im Wort brechen.
+struct StageLadder<Stages: View, Last: View>: View {
+    @ViewBuilder var stages: Stages
+    @ViewBuilder var last: Last
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            stages
+            last.environment(\.widgetStrictFit, false)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+/// Kennung einer Stufe aus einer Reihe (`ForEach` in `ViewThatFits`). Die Kennungen müssen über
+/// alle Stufen eindeutig sein, sonst bricht `ViewThatFits` zur Laufzeit ab.
+private struct StageID: Hashable, Identifiable {
+    let kind: String
+    let count: Int
+    var id: Self { self }
+}
+
+/// Kopf → Inhalt 8 pt, darunter ggf. die Herkunft (iPhone).
+private struct Stage<Header: View, Content: View>: View {
+    let snapshot: WidgetSnapshot?
+    @ViewBuilder var header: Header
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: WidgetSpace.medium) {
+            header
+            content
+            // Nur bei Ständen vom Mac über iCloud; sonst kein Kind, damit kein Abstand dazukommt.
+            if let snapshot, snapshot.machine != nil { MachineFooter(snapshot: snapshot) }
+        }
+    }
+}
+
+/// Kopf der Widgets mit allen Konten: einzeilig, sonst das Detail in Zeile 2.
+private struct WideHeader: View {
+    let title: WidgetTitle
+    let detail: HeaderDetail?
     let severity: Severity?
-    /// Pflichtdetail, das nie wegfällt und eine eigene Zeile über dem Tarif bekommt:
-    /// „knappstes Konto“, wenn das gezeigte Konto von selbst wechselt.
-    var selection: String? = nil
-
-    private static let titleFont = Font.system(size: 12, weight: .bold)
-    private static let detailFont = Font.system(size: 10.5)
 
     var body: some View {
-        let parts = title.components(separatedBy: " · ")
-        let kind = parts.count > 1 ? parts[0] : nil
-        let account = parts.count > 1 ? parts.dropFirst().joined(separator: " · ") : nil
-        let splits = account.map(Self.twoLineSplits) ?? []
         ViewThatFits(in: .horizontal) {
-            // Eine Zeile.
-            row(alignment: .center, dot: true) {
-                HStack(spacing: 6) {
-                    line(title, Self.titleFont)
-                    if let inline = [selection, detail].compactMap({ $0 }).joined(separator: " · ").nilIfEmpty {
-                        line(inline, Self.detailFont).foregroundStyle(.secondary)
-                    }
-                }
-            }
-            // Titel in einer Zeile, Details darunter. Beim knappsten Konto nicht: Dort steht in
-            // jeder Stufe zuerst der Kontoname, dann „knappstes Konto“, dann „Claude · Tarif“.
-            // Jede Form gibt es mit den Details in einer Zeile, mit „+N Limits“ in eigener Zeile
-            // und mit jedem Detail in eigener Zeile (`detailVariants`).
-            if selection == nil {
-                ForEach(0..<Self.detailVariantCount, id: \.self) { variant in
-                    row(dot: false) {
-                        stack([line(title, Self.titleFont)], details: Self.detailVariant([selection, detail], variant),
-                              dot: false, dotOnTitle: true)
-                    }
-                }
-            }
-            // Erst mit Punkt rechts im Kopf, dann mit Punkt in der Detailzeile (Titel 12 pt breiter).
-            // Kandidaten: Titel am „·“ („Claude“ / „· Kunde A“), dann der Kontoname zweizeilig an
-            // Leerzeichen oder Bindestrich mit „Claude · Tarif“ darunter.
-            if let kind, let account {
-                ForEach(Self.candidates(splits: splits.count, accountFirst: selection != nil), id: \.self) { candidate in
-                    let dotInRow = candidate.dotInRow
-                    // Der Punkt steht in der ersten Titelzeile, nicht neben dem ganzen Block: So
-                    // begrenzt er nur die Titelzeile, und die Details dürfen die volle Breite nutzen.
-                    row(dot: false) {
-                        let kindDetails = Self.detailVariant([selection, [kind, detail].compactMap { $0 }.joined(separator: " · ")],
-                                                             candidate.details)
-                        if candidate.accountLine {
-                            stack([line(account, Self.titleFont)], details: kindDetails, dot: !dotInRow, dotOnTitle: dotInRow)
-                        } else if let index = candidate.split {
-                            stack([line(splits[index][0], Self.titleFont), line(splits[index][1], Self.titleFont)],
-                                  details: kindDetails, dot: !dotInRow, dotOnTitle: dotInRow)
-                        } else {
-                            // Der Trennpunkt beginnt die zweite Zeile („Claude“ / „· Kunde A“), statt
-                            // am Zeilenende zu hängen (Designer-Prüfung PR #5, Runde 5).
-                            stack([line(kind, Self.titleFont), line("· " + account, .system(size: 12))],
-                                  details: Self.detailVariant([selection, detail], candidate.details),
-                                  dot: !dotInRow, dotOnTitle: dotInRow)
-                        }
-                    }
-                }
-            }
-            // Letzter Ausweg: Titel bricht nur an Leerzeichen und Bindestrichen um, die Details an
-            // „ · “ und Leerzeichen; nie mitten im Wort und nie breiter als die Kachel – sonst
-            // drückt eine zu lange Detailzeile („Max 20× · +2 Limits“) den Inhalt an den rechten
-            // Rand (Designer-Prüfung PR #5, Runde 3).
-            // Wie Stufe S6–S8 des Entwurfs: im letzten Ausweg ist der Kontoname der Titel, „Claude · Tarif“
-            // steht in der Detailzeile – das spart eine Titelzeile (z. B. „MÖBELWERKSTATT“).
-            let accountFirst = kind != nil && account != nil
-            // Der Punkt steht hier rechts in der ersten Detailzeile (wie Stufe S7), damit der
-            // Titel die volle Breite hat – sonst ragte „· kundenbetreuung-“ in den Innenrand.
-            row(dot: false) {
-                VStack(alignment: .leading, spacing: 1) {
-                    // Gemessener Umbruch: Trennpunkt vorn, wenn „· Name“ passt, sonst am Zeilenende;
-                    // zu breite Einzelwörter („MÖBELWERKSTATT“) brechen zuletzt zeichenweise.
-                    WrappedTitle(accountFirst ? account! : title, size: 12)
-                    let details = (accountFirst ? [selection, [kind!, detail].compactMap { $0 }.joined(separator: " · ")] : [selection, detail])
-                        .compactMap { $0?.nilIfEmpty }
-                    ForEach(details.indices, id: \.self) { index in
-                        // spacing 0: Der Abstand zum Punkt kommt nur vom Spacer (Entwurf §3: sonst
-                        // werden aus 6 pt 12 pt und „Claude · Max 5×“ bricht um).
-                        HStack(alignment: .top, spacing: 0) {
-                            TokenFlow(spacing: Self.detailSpace) {
-                                ForEach(Array(Self.detailTokens(details[index]).enumerated()), id: \.offset) { _, token in
-                                    Text(token).font(Self.detailFont).foregroundStyle(.secondary).lineLimit(1).fixedSize()
-                                }
-                            }
-                            // Erst die Details, dann der Abstand zum Punkt – sonst teilt der HStack
-                            // die Breite auf, und „Claude · Max 5×“ bricht unnötig um.
-                            .layoutPriority(1)
-                            if index == 0, severity != nil {
-                                Spacer(minLength: 6)
-                                circle.padding(.top, 3)
-                            }
-                        }
-                    }
-                    if details.isEmpty, severity != nil {
-                        HStack(spacing: 0) { Spacer(minLength: 6); circle }
-                    }
-                }
-            }
-        }
-    }
-
-    /// Stellen, an denen eine Detailzeile umbrechen darf: nach „ · “, sonst nach Leerzeichen,
-    /// wobei „+2 Limits“ und „Max 20×“ zusammenbleiben.
-    nonisolated static func detailTokens(_ text: String) -> [String] {
-        // Der Trennpunkt beginnt den nächsten Teil („Max 20×“ / „· +2 Limits“), wie im Titel.
-        // Kein Leerzeichen am Ende: Den Abstand setzt `TokenFlow` (`detailSpace`), und am
-        // Zeilenende zählt er nicht mit.
-        let parts = text.components(separatedBy: " · ")
-        return parts.enumerated().map { index, part in (index == 0 ? "" : "· ") + part }
-    }
-
-    /// Breite eines Leerzeichens in der Detailschrift – Abstand zwischen zwei Detail-Teilen.
-    nonisolated static let detailSpace: CGFloat = TextWidth.measure([(" ", .regular)], size: 10.5)
-
-    private func row(alignment: VerticalAlignment = .top, dot: Bool, @ViewBuilder _ content: () -> some View) -> some View {
-        // Abstände ausdrücklich, ohne Stack-Spacing obendrauf (Entwurf §3): Icon → Titel 6,
-        // Inhalt → Punkt mindestens 6.
-        HStack(alignment: alignment, spacing: 0) {
-            RobotIcon(size: 13)
-            content().padding(.leading, 6)
-            if dot {
-                Spacer(minLength: 6)
-                circle.padding(.top, alignment == .top ? 4 : 0)
-            }
-        }
-    }
-
-    @ViewBuilder private var circle: some View {
-        if let severity {
-            Circle().fill(severity.color).frame(width: 7, height: 7)
-        }
-    }
-
-    private func stack(_ titleLines: [AnyView], details: [String?], dot: Bool, dotOnTitle: Bool = false) -> some View {
-        // Kein Zusatzabstand zwischen den Kopfzeilen: Der Zeilenabstand der Schrift reicht, und
-        // in der kleinsten Kachel zählt jeder Punkt (Entwurf „Widgets einheitlich“ §4.1).
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(titleLines.indices, id: \.self) { index in
-                if index == 0, dotOnTitle, severity != nil {
-                    HStack(spacing: 0) {
-                        titleLines[index]
-                        Spacer(minLength: 6)
-                        circle
-                    }
-                } else {
-                    titleLines[index]
-                }
-            }
-            stackDetails(details, dot: dot)
-        }
-    }
-
-    /// Detailzeilen; mit `dot` steht der Zustandspunkt rechts in der ersten (Stufe S7).
-    @ViewBuilder
-    private func stackDetails(_ details: [String?], dot: Bool) -> some View {
-        let lines = details.compactMap { $0?.nilIfEmpty }
-        ForEach(lines.indices, id: \.self) { index in
-            HStack(spacing: 0) {
-                // Einzeilige Detailzeile in fester Höhe 12 pt (Entwurf §4.1); die Glyphen passen.
-                line(lines[index], Self.detailFont).foregroundStyle(.secondary).frame(height: 12)
-                if dot, index == 0, severity != nil {
-                    Spacer(minLength: 6)
-                    circle
-                }
-            }
-        }
-        if dot, lines.isEmpty, severity != nil {
-            HStack(spacing: 0) { Spacer(minLength: 6); circle }
-        }
-    }
-
-    /// Eine Zeile, die nie umbricht – passt sie nicht, scheitert die Form (`ViewThatFits`).
-    private func line(_ text: String, _ font: Font) -> AnyView {
-        AnyView(Text(text).font(font).lineLimit(1).fixedSize())
-    }
-
-    /// Eine Form des zweizeiligen Titels; `split == nil` = Teilung am „·“.
-    struct Candidate: Hashable {
-        var dotInRow: Bool
-        var split: Int?
-        /// Kontoname einzeilig als Titel, „Claude · Tarif“ darunter.
-        var accountLine = false
-        /// Welche Variante der Detailzeilen (`detailVariant`).
-        var details = 0
-    }
-
-    /// `accountFirst` beim knappsten Konto: statt der Teilung am „·“ der Kontoname als Titel.
-    /// Je Titelform zuerst die Details in einer Zeile, dann aufgeteilt.
-    static func candidates(splits: Int, accountFirst: Bool = false) -> [Candidate] {
-        [true, false].flatMap { dot in
-            ([Candidate(dotInRow: dot, split: nil, accountLine: accountFirst)]
-                + (0..<splits).map { Candidate(dotInRow: dot, split: $0) })
-                .flatMap { form in (0..<detailVariantCount).map { var c = form; c.details = $0; return c } }
-        }
-    }
-
-    static let detailVariantCount = 3
-
-    /// Detailzeilen in drei Stufen: wie gegeben; der letzte Teil der letzten Zeile („+2 Limits“)
-    /// in eigener Zeile; jeder Teil in eigener Zeile. Nie ein Bruch mitten in einem Teil.
-    nonisolated static func detailVariant(_ details: [String?], _ variant: Int) -> [String?] {
-        let lines = details.compactMap { $0?.nilIfEmpty }
-        switch variant {
-        case 0:
-            return lines
-        case 1:
-            guard let last = lines.last, let range = last.range(of: " · ", options: .backwards) else { return lines }
-            // Der Trennpunkt beginnt die neue Zeile, wie überall („Max 20×“ / „· +1 Limit“).
-            return lines.dropLast() + [String(last[..<range.lowerBound]), "· " + String(last[range.upperBound...])]
-        default:
-            return lines.flatMap { line in
-                line.components(separatedBy: " · ").enumerated().map { $0.offset == 0 ? $0.element : "· " + $0.element }
-            }
-        }
-    }
-
-    /// Stellen, an denen ein Name umbrechen darf: nach einem Leerzeichen oder Bindestrich.
-    /// „Kunde Schmidt Beratung“ → „Kunde “, „Schmidt “, „Beratung“.
-    nonisolated static func breakTokens(_ text: String) -> [String] {
-        var tokens: [String] = []
-        var current = ""
-        for character in text {
-            current.append(character)
-            if character == " " || character == "-" {
-                tokens.append(current)
-                current = ""
-            }
-        }
-        if !current.isEmpty { tokens.append(current) }
-        // Der Trennpunkt gehört zum folgenden Teil („· Kunde “) – für die zweizeiligen Teilungen.
-        // Den freien Umbruch mit Messung übernimmt `TitleWrap`.
-        var merged: [String] = []
-        var pending = ""
-        for token in tokens {
-            if token == "· " { pending += token; continue }
-            merged.append(pending + token)
-            pending = ""
-        }
-        if !pending.isEmpty { merged.append(pending) }
-        return merged
-    }
-
-    /// Alle Teilungen in zwei Zeilen an erlaubten Stellen, die längere erste Zeile zuerst.
-    nonisolated static func twoLineSplits(_ text: String) -> [[String]] {
-        let tokens = breakTokens(text)
-        guard tokens.count > 1 else { return [] }
-        return (1..<tokens.count).reversed().map { split in
-            [tokens[..<split].joined().trimmingCharacters(in: .whitespaces),
-             tokens[split...].joined().trimmingCharacters(in: .whitespaces)]
+            HeaderLine(title: title, detail: detail, severity: severity).row
+            HeaderTwoLines(title: title, detail: detail ?? HeaderDetail(), severity: severity)
         }
     }
 }
 
-private extension String {
-    var nilIfEmpty: String? { isEmpty ? nil : self }
-}
-
-/// Kurzmeter (Entwurf „Widgets einheitlich“ §3): eine Zeile je Limit, 14 pt – Name, 4-pt-Balken
-/// mit 8-pt-Pace-Marke, Prozent in 38 pt. Als Raster, damit die Namen eine gemeinsame Spalte
-/// bilden und alle Balken gleich lang sind, gleich beginnen und gleich enden (Designer-Prüfung
-/// PR #5, Runde 12). Letzte Stufe vor „nur Kopf“ im kleinen und mittleren Widget.
-struct ShortMeters: View {
-    let windows: [LimitWindow]
-    let now: Date
-
+/// Senkrechte Trennlinie zwischen zwei Spalten (Mitte der 16 pt).
+private struct ColumnRule: View {
     var body: some View {
-        Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 3) {
-            ForEach(windows) { window in
-                GridRow {
-                    Text(window.name).font(.system(size: 11, weight: .semibold)).lineLimit(1).fixedSize()
-                    MeterBar(percent: window.percent, elapsed: window.elapsedFraction(now: now),
-                             color: window.severity.color, markHeight: 8)
-                        .frame(height: 4)
-                    Text(Format.percent(window.percent))
-                        .font(.system(size: 11, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(window.severity.color)
-                        .lineLimit(1)
-                        .fixedSize()
-                        .frame(width: 38, alignment: .trailing)
-                }
-                .frame(height: 14)
-            }
-        }
-    }
-}
-
-/// „work · vor 12 Min.“ – nur für Stände, die über iCloud von einem Mac kamen.
-struct MachineFooter: View {
-    let snapshot: WidgetSnapshot
-
-    var body: some View {
-        if let machine = snapshot.machine {
-            // Eine Zeile, wenn sie passt; sonst am „·“ gebrochen („Büro-Mac“ / „vor 12 Min., 0 Sek.“),
-            // nie gekürzt (Designer-Prüfung PR #5, Runden 10 und 11).
-            ViewThatFits(in: .horizontal) {
-                (Text(machine) + Text(" · vor ") + Text(snapshot.writtenAt, style: .relative))
-                    .lineLimit(1)
-                    .fixedSize()
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(machine).fixedSize(horizontal: false, vertical: true)
-                    (Text("vor ") + Text(snapshot.writtenAt, style: .relative)).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .font(.system(size: 9.5))
-            .foregroundStyle(.secondary)
-        }
+        Rectangle().fill(.separator).frame(width: WidgetMetric.hairline)
+            .padding(.horizontal, (WidgetSpace.column - WidgetMetric.hairline) / 2)
     }
 }
 
@@ -371,156 +119,353 @@ public struct UsageWidgetView: View {
         }
     }
 
-    private var title: String {
-        provider.flatMap { snapshot?.providerName(kind: $0) } ?? "Verbrauch"
+    private var title: WidgetTitle {
+        // Verbrauch gilt je Anbieter, nicht je Konto: „Claude“, nie „Claude · Privat“ (SPEC §6).
+        // Gewählter Anbieter ohne Stand: sein Anzeigename, nie die Kennung.
+        WidgetTitle(provider.map { snapshot?.providerName(kind: $0) ?? ProviderName.display($0) } ?? "Verbrauch")
     }
 
     @ViewBuilder
     private func content(_ snapshot: WidgetSnapshot) -> some View {
         let summary = snapshot.summary(provider: provider, period: period) ?? UsageSummary()
         let severity = snapshot.tightest?.window.severity
-        VStack(alignment: .leading, spacing: size == .small ? 6 : 10) {
-            WidgetHeader(title: title, detail: period.label, severity: severity)
-            if summary.total.isZero {
-                Spacer(minLength: 0)
-                Text("Keine Einträge in diesem Zeitraum.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
-                Spacer(minLength: 0)
-            } else {
-                switch size {
-                case .small: small(summary, showMoney: snapshot.showMoney)
-                case .medium: medium(summary, showMoney: snapshot.showMoney)
-                case .large: large(summary, showMoney: snapshot.showMoney)
-                }
+        let detail = HeaderDetail(text: period.label)
+        if summary.total.isZero {
+            StageLadder {
+                Stage(snapshot: snapshot) {
+                    HeaderLine(title: title, detail: detail, severity: severity)
+                } content: { empty }
+            } last: {
+                Stage(snapshot: snapshot) {
+                    HeaderTwoLines(title: title, detail: detail, severity: severity)
+                } content: { empty }
             }
-            MachineFooter(snapshot: snapshot)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-
-    private func small(_ summary: UsageSummary, showMoney: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Spacer(minLength: 0)
-            Stat(title: "Tokens", value: Format.tokens(summary.total.total),
-                 detail: "\(Format.tokens(summary.total.cacheRead)) Cache-Lesen", large: true)
-            if showMoney {
-                Stat(title: "API-Vergleichswert", value: Format.money(summary.value) + (summary.hasUnpriced ? "*" : ""),
-                     detail: nil, large: false)
-            }
-        }
-    }
-
-    private func medium(_ summary: UsageSummary, showMoney: Bool) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            VStack(alignment: .leading, spacing: 8) {
-                Stat(title: "Tokens", value: Format.tokens(summary.total.total),
-                     detail: "\(Format.tokens(summary.total.cacheRead)) davon Cache-Lesen", large: true)
-                if showMoney {
-                    Stat(title: "API-Vergleichswert", value: Format.money(summary.value) + (summary.hasUnpriced ? "*" : ""),
-                         detail: nil, large: true)
-                }
-                Spacer(minLength: 0)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            chartOrShare(summary)
-                .frame(maxWidth: .infinity)
-        }
-    }
-
-    private func large(_ summary: UsageSummary, showMoney: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 14) {
-                Stat(title: "Tokens", value: Format.tokens(summary.total.total),
-                     detail: "\(Format.tokens(summary.total.cacheRead)) davon Cache-Lesen", large: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if showMoney {
-                    Stat(title: "API-Vergleichswert", value: Format.money(summary.value) + (summary.hasUnpriced ? "*" : ""),
-                         detail: "berechnet, keine Kosten", large: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-            if summary.days.count > 1 {
-                DayChart(days: summary.days, compact: true).frame(height: 44)
-            }
-            VStack(spacing: 0) {
-                ForEach(summary.models.prefix(6)) { line in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(ModelName.display(line.model)).font(.system(size: 11, weight: .semibold))
-                        Text("\(Format.tokens(line.counts.input)) in · \(Format.tokens(line.counts.output)) out · \(Format.tokens(line.counts.cache)) Cache")
-                            .font(.system(size: 9.5))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                        Spacer(minLength: 4)
-                        if showMoney {
-                            Text(line.value.map(Format.money) ?? "ohne Preis")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(line.value == nil ? .secondary : .primary)
-                        }
-                    }
-                    .monospacedDigit()
-                    .padding(.vertical, 4)
-                    Divider()
-                }
-                if summary.models.count > 6 {
-                    Text("+\(summary.models.count - 6) weitere Modelle")
-                        .font(.system(size: 9.5))
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, 4)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-    }
-
-    /// Mehrtägige Zeiträume zeigen das Tagesdiagramm, „Heute“ den Cache-Anteil.
-    @ViewBuilder
-    private func chartOrShare(_ summary: UsageSummary) -> some View {
-        if summary.days.count > 1 {
-            DayChart(days: summary.days, compact: true)
         } else {
-            VStack(alignment: .leading, spacing: 8) {
-                Stat(title: "Input", value: Format.tokens(summary.total.input), detail: nil, large: false)
-                Stat(title: "Output", value: Format.tokens(summary.total.output), detail: nil, large: false)
-                Stat(title: "Cache", value: Format.tokens(summary.total.cache), detail: nil, large: false)
-                Spacer(minLength: 0)
+            let figures = Figures(summary: summary, showMoney: snapshot.showMoney)
+            switch size {
+            case .small: small(snapshot, figures, detail, severity)
+            case .medium: medium(snapshot, figures, detail, severity)
+            case .large: large(snapshot, figures, detail, severity)
+            case .extraLarge: extraLarge(snapshot, figures, detail, severity)
+            }
+        }
+    }
+
+    private var empty: some View {
+        CappedText(text: Text("Keine Einträge in diesem Zeitraum.").token(.note).foregroundStyle(.secondary),
+                   font: .note, lines: 3)
+    }
+
+    /// U1 Kopf einzeilig · Tokens mit Cache-Zeile · API-Wert → U2 Kopf zweizeilig → U3 ohne
+    /// Cache-Zeile (Cache bleibt in mittel/groß und in der App).
+    private func small(_ snapshot: WidgetSnapshot, _ figures: Figures, _ detail: HeaderDetail, _ severity: Severity?) -> some View {
+        StageLadder {
+            Stage(snapshot: snapshot) {
+                HeaderLine(title: title, detail: detail, severity: severity)
+            } content: { figures.smallStats(cache: true) }
+            Stage(snapshot: snapshot) {
+                HeaderTwoLines(title: title, detail: detail, severity: severity)
+            } content: { figures.smallStats(cache: true) }
+        } last: {
+            Stage(snapshot: snapshot) {
+                HeaderTwoLines(title: title, detail: detail, severity: severity)
+            } content: { figures.smallStats(cache: false) }
+        }
+    }
+
+    /// Links Tokens und API-Wert, rechts das Tagesdiagramm („Tokens je Tag“) bzw. bei „Heute“
+    /// Input/Output/Cache.
+    private func medium(_ snapshot: WidgetSnapshot, _ figures: Figures, _ detail: HeaderDetail, _ severity: Severity?) -> some View {
+        StageLadder {
+            Stage(snapshot: snapshot) {
+                HeaderLine(title: title, detail: detail, severity: severity)
+            } content: { figures.mediumColumns(cache: true, spacing: WidgetSpace.medium) }
+            Stage(snapshot: snapshot) {
+                HeaderLine(title: title, detail: detail, severity: severity)
+            } content: { figures.mediumColumns(cache: true, spacing: WidgetSpace.tight) }
+        } last: {
+            Stage(snapshot: snapshot) {
+                HeaderTwoLines(title: title, detail: detail, severity: severity)
+            } content: { figures.mediumColumns(cache: false, spacing: WidgetSpace.tight) }
+        }
+    }
+
+    /// Kopf · 8 · Tokens | API-Wert · 12 · Diagramm 44 · 12 · Modellzeilen. Erst einzeilige
+    /// Modellzeilen (6 → 3 + Sammelzeile), dann zweizeilige, wenn das Detail nicht in eine
+    /// Zeile passt – nie mit „…“.
+    private func large(_ snapshot: WidgetSnapshot, _ figures: Figures, _ detail: HeaderDetail, _ severity: Severity?) -> some View {
+        let counts = ModelRows.counts(total: figures.summary.models.count)
+        return StageLadder {
+            ForEach(counts.map { StageID(kind: "U1", count: $0) }) { stage in
+                Stage(snapshot: snapshot) {
+                    HeaderLine(title: title, detail: detail, severity: severity)
+                } content: { figures.largeBody(models: stage.count, twoLineRows: false) }
+            }
+            ForEach(counts.map { StageID(kind: "U2", count: $0) }) { stage in
+                Stage(snapshot: snapshot) {
+                    HeaderLine(title: title, detail: detail, severity: severity)
+                } content: { figures.largeBody(models: stage.count, twoLineRows: true) }
+            }
+        } last: {
+            Stage(snapshot: snapshot) {
+                HeaderTwoLines(title: title, detail: detail, severity: severity)
+            } content: { figures.largeBody(models: counts.last ?? 0, twoLineRows: true) }
+        }
+    }
+
+    /// V1: Kennzahlen nebeneinander · Diagramm 72 über die volle Breite · einzeilige
+    /// Modellzeilen in zwei Spalten (12 → 4 + Sammelzeile), dann dasselbe mit Diagramm 44.
+    /// V2: Diagramm 44, zweizeilige Modellzeilen.
+    private func extraLarge(_ snapshot: WidgetSnapshot, _ figures: Figures, _ detail: HeaderDetail, _ severity: Severity?) -> some View {
+        let counts = ModelRows.counts(total: figures.summary.models.count,
+                                      maximum: ModelRows.extraLargeMaximum, minimum: ModelRows.extraLargeMinimum)
+        let title = title
+        return StageLadder {
+            ForEach(counts.map { StageID(kind: "V1-72", count: $0) }) { stage in
+                Stage(snapshot: snapshot) {
+                    HeaderLine(title: title, detail: detail, severity: severity)
+                } content: {
+                    figures.extraLargeBody(models: stage.count, chart: WidgetMetric.wideChart, twoLineRows: false)
+                }
+            }
+            ForEach(counts.map { StageID(kind: "V1-44", count: $0) }) { stage in
+                Stage(snapshot: snapshot) {
+                    HeaderLine(title: title, detail: detail, severity: severity)
+                } content: {
+                    figures.extraLargeBody(models: stage.count, chart: WidgetMetric.chart, twoLineRows: false)
+                }
+            }
+            ForEach(counts.map { StageID(kind: "V2", count: $0) }) { stage in
+                Stage(snapshot: snapshot) {
+                    HeaderLine(title: title, detail: detail, severity: severity)
+                } content: {
+                    figures.extraLargeBody(models: stage.count, chart: WidgetMetric.chart, twoLineRows: true)
+                }
+            }
+        } last: {
+            Stage(snapshot: snapshot) {
+                HeaderLine(title: title, detail: detail, severity: severity)
+            } content: {
+                figures.extraLargeBody(models: counts.last ?? 0, chart: WidgetMetric.chart, twoLineRows: true)
             }
         }
     }
 }
 
-private struct Stat: View {
+/// Die Kennzahlen eines Zeitraums in den Formen der Größen.
+@MainActor
+private struct Figures {
+    let summary: UsageSummary
+    let showMoney: Bool
+
+    private var tokens: String { Format.tokens(summary.total.total) }
+    private var value: String { Format.money(summary.value) + (summary.hasUnpriced ? "*" : "") }
+    private var cacheRead: String { Format.tokens(summary.total.cacheRead) }
+
+    func smallStats(cache: Bool) -> some View {
+        VStack(alignment: .leading, spacing: WidgetSpace.medium) {
+            StatView(title: "Tokens", value: tokens, detail: cache ? "\(cacheRead) Cache-Lesen" : nil, font: .figure)
+            if showMoney {
+                StatView(title: "API-Vergleichswert", value: value, detail: nil, font: .figureSmall)
+            }
+        }
+    }
+
+    /// `spacing`: Abstand der Input/Output/Cache-Werte – 8, in knappen Kacheln 3.
+    func mediumColumns(cache: Bool, spacing: CGFloat) -> some View {
+        HStack(alignment: .top, spacing: WidgetSpace.column) {
+            VStack(alignment: .leading, spacing: WidgetSpace.medium) {
+                StatView(title: "Tokens", value: tokens, detail: cache ? "\(cacheRead) davon Cache-Lesen" : nil, font: .figure)
+                if showMoney {
+                    StatView(title: "API-Vergleichswert", value: value, detail: nil, font: .figure)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            Group {
+                if summary.days.count > 1 {
+                    VStack(alignment: .leading, spacing: WidgetSpace.tight) {
+                        Line("Tokens je Tag", .meta, color: .secondary)
+                        WidgetDayChart(days: summary.days)
+                            .frame(minHeight: WidgetMetric.chart, maxHeight: .infinity)
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: spacing) {
+                        StatView(title: "Input", value: Format.tokens(summary.total.input), detail: nil, font: .figureSmall)
+                        StatView(title: "Output", value: Format.tokens(summary.total.output), detail: nil, font: .figureSmall)
+                        StatView(title: "Cache", value: Format.tokens(summary.total.cache), detail: nil, font: .figureSmall)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+    }
+
+    private var keyFigures: some View {
+        HStack(alignment: .top, spacing: WidgetSpace.column) {
+            StatView(title: "Tokens", value: tokens, detail: "\(cacheRead) davon Cache-Lesen", font: .figure)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if showMoney {
+                StatView(title: "API-Vergleichswert", value: value, detail: "berechnet, keine Kosten", font: .figure)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    func largeBody(models count: Int, twoLineRows: Bool) -> some View {
+        let models = summary.models
+        return VStack(alignment: .leading, spacing: 0) {
+            keyFigures
+            if summary.days.count > 1 {
+                WidgetDayChart(days: summary.days)
+                    .frame(height: WidgetMetric.chart)
+                    .padding(.top, WidgetSpace.large)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                ModelColumn(lines: Array(models.prefix(count)), showMoney: showMoney, twoLines: twoLineRows)
+                moreModels(models.count - count)
+            }
+            .padding(.top, WidgetSpace.large)
+        }
+    }
+
+    func extraLargeBody(models count: Int, chart: CGFloat, twoLineRows: Bool) -> some View {
+        let models = summary.models
+        let shown = Array(models.prefix(count))
+        let left = ColumnSplit.halves(shown.count)
+        return VStack(alignment: .leading, spacing: 0) {
+            keyFigures
+            if summary.days.count > 1 {
+                VStack(alignment: .leading, spacing: 4) {
+                    Line("Tokens je Tag", .meta, color: .secondary)
+                    WidgetDayChart(days: summary.days).frame(height: chart)
+                }
+                .padding(.top, WidgetSpace.large)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top, spacing: WidgetSpace.column) {
+                    ModelColumn(lines: Array(shown.prefix(left)), showMoney: showMoney, twoLines: twoLineRows)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                    ModelColumn(lines: Array(shown.dropFirst(left)), showMoney: showMoney, twoLines: twoLineRows)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
+                moreModels(models.count - count)
+            }
+            .padding(.top, WidgetSpace.large)
+        }
+    }
+
+    @ViewBuilder
+    private func moreModels(_ count: Int) -> some View {
+        if count > 0 {
+            CappedText(text: Text(WidgetText.moreModels(count)).token(.meta).foregroundStyle(.secondary),
+                       font: .meta, lines: 2)
+                .padding(.top, 4)
+        }
+    }
+}
+
+/// Stat-Titel 10 · Kennzahl 20 bzw. 15 · Detail 10, je einzeilig.
+private struct StatView: View {
     let title: String
     let value: String
     let detail: String?
-    let large: Bool
+    let font: WidgetFont
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(title.uppercased())
-                .font(.system(size: 9))
-                .tracking(0.5)
-                .foregroundStyle(.secondary)
-            Text(value)
-                .font(.system(size: large ? 20 : 14, weight: .bold))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+        VStack(alignment: .leading, spacing: 0) {
+            Line(title, .meta, color: .secondary)
+            Line(Text(value).token(font).monospacedDigit(), font)
             if let detail {
-                Text(detail)
-                    .font(.system(size: 9.5))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                Line(Text(detail).token(.meta).foregroundStyle(.secondary).monospacedDigit(), .meta)
             }
+        }
+    }
+}
+
+/// Modellzeilen untereinander, je mit Trennlinie.
+private struct ModelColumn: View {
+    let lines: [UsageSummary.ModelLine]
+    let showMoney: Bool
+    let twoLines: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(lines) { line in
+                ModelRow(line: line, showMoney: showMoney, twoLines: twoLines)
+                Rectangle().fill(.separator).frame(height: WidgetMetric.hairline)
+            }
+        }
+    }
+}
+
+/// Modellzeile: einzeilig Name · Detail · Wert (4 + 14 + 4), zweizeilig mit dem Detail darunter.
+private struct ModelRow: View {
+    let line: UsageSummary.ModelLine
+    let showMoney: Bool
+    let twoLines: Bool
+
+    private var detail: String {
+        "\(Format.tokens(line.counts.input)) in · \(Format.tokens(line.counts.output)) out · \(Format.tokens(line.counts.cache)) Cache"
+    }
+
+    var body: some View {
+        Group {
+            if twoLines {
+                VStack(alignment: .leading, spacing: 0) {
+                    OneLine { head(withDetail: false) }
+                    Line(Text(detail).token(.meta).foregroundStyle(.secondary).monospacedDigit(), .meta)
+                }
+            } else {
+                OneLine { head(withDetail: true) }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func head(withDetail: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(ModelName.display(line.model)).token(.row).lineBox(.row)
+            if withDetail {
+                Text(detail).token(.meta).foregroundStyle(.secondary).monospacedDigit().lineBox(.meta)
+                    .padding(.leading, WidgetSpace.medium)
+            }
+            Spacer(minLength: WidgetSpace.medium)
+            if showMoney {
+                Text(line.value.map(Format.money) ?? "ohne Preis").token(.row)
+                    .foregroundStyle(line.value == nil ? Color.secondary : Color.primary)
+                    .monospacedDigit()
+                    .frame(height: WidgetFont.row.lineHeight)
+                    .fixedSize()
+            }
+        }
+        .rowBox(WidgetFont.row.lineHeight)
+    }
+}
+
+/// Tagesdiagramm der Widgets: Säulenabstand 2, Radius oben 2, heute kräftig.
+private struct WidgetDayChart: View {
+    let days: [UsageSummary.DayTotal]
+
+    var body: some View {
+        let peak = max(days.map(\.tokens).max() ?? 0, 1)
+        GeometryReader { geo in
+            HStack(alignment: .bottom, spacing: 2) {
+                ForEach(days) { day in
+                    UnevenRoundedRectangle(topLeadingRadius: 2, topTrailingRadius: 2)
+                        .fill(Color.accentColor.opacity(day.id == days.last?.id ? 1 : 0.55))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: max(geo.size.height * CGFloat(day.tokens) / CGFloat(peak), day.tokens > 0 ? 2 : 0))
+                }
+            }
+            .frame(maxHeight: .infinity, alignment: .bottom)
         }
     }
 }
 
 // MARK: - Limits
 
-/// Widget „Limits“: die Meter eines Anbieters mit Pace-Marke, wie auf der Seite „Limits“.
+/// Widget „Limits“: klein und mittel ein Anbieter (bzw. ein Konto) mit Pace-Marke, groß und
+/// extragroß alle.
 public struct LimitsWidgetView: View {
     public let snapshot: WidgetSnapshot?
     /// `nil` = der Anbieter mit dem knappsten Limit.
@@ -537,188 +482,555 @@ public struct LimitsWidgetView: View {
 
     public var body: some View {
         if let snapshot {
-            content(snapshot)
+            switch size {
+            case .large: LimitsLarge(snapshot: snapshot, now: now)
+            case .extraLarge: LimitsExtraLarge(snapshot: snapshot, now: now)
+            case .medium, .small:
+                if let shown = Self.resolve(snapshot, provider: provider) {
+                    LimitsSingle(snapshot: snapshot, provider: shown, medium: size == .medium, now: now,
+                                 tag: Self.selectionTag(snapshot, provider: provider))
+                } else if let provider {
+                    // Gewähltes Konto steht nicht im Stand: beim Namen nennen, nie als `claude@…`.
+                    LimitsSingle.missing(snapshot: snapshot,
+                                         name: WidgetTitle(LimitsAccounts.choice(for: provider, in: snapshot).title),
+                                         message: LimitsAccounts.missingMessage)
+                } else {
+                    LimitsSingle.missing(snapshot: snapshot, name: nil, message: noDataMessage)
+                }
+            }
         } else {
             WidgetPlaceholder()
         }
     }
 
-    /// Welches Konto gezeigt wird – gewählt oder das knappste, sonst das erste mit Stand.
+    /// Welcher Anbieter gezeigt wird: der gewählte – mit mehreren Konten (PR #2) dessen
+    /// Standardkonto, das die ID des Anbieters behält (Variante B, Sven 27.11.2026) – oder bei
+    /// „Knappstes Limit“ der mit dem knappsten Limit, sonst der erste mit Stand.
     /// Ein gewähltes Konto, das nicht im Stand steht, ergibt `nil` (kein stiller Wechsel).
     public nonisolated static func resolve(_ snapshot: WidgetSnapshot, provider: String?) -> WidgetSnapshot.Provider? {
         if let provider { return snapshot.provider(provider) }
         return snapshot.tightest?.provider ?? snapshot.providers.first { $0.snapshot != nil } ?? snapshot.providers.first
     }
 
-    /// Pflichtdetail bei „Claude – knappstes Konto“: Das gezeigte Konto wechselt von selbst.
-    private var selectionDetail: String? {
-        // Auch wenn ein ausgeblendetes Standardkonto durch das knappste ersetzt wird.
-        guard let provider, let snapshot, snapshot.showsTightestInstead(of: provider) else { return nil }
+    /// Pflichtdetail bei „Claude – knappstes Konto“: Das gezeigte Konto wechselt von selbst
+    /// (auch, wenn ein ausgeblendetes Standardkonto durch das knappste ersetzt wird).
+    nonisolated static func selectionTag(_ snapshot: WidgetSnapshot, provider: String?) -> String? {
+        guard let provider, snapshot.showsTightestInstead(of: provider) else { return nil }
         return "knappstes\u{00A0}Konto"
     }
+}
 
-    @ViewBuilder
-    private func content(_ snapshot: WidgetSnapshot) -> some View {
-        switch size {
-        case .large:
-            VStack(alignment: .leading, spacing: 0) {
-                if snapshot.providers.allSatisfy({ $0.snapshot == nil }) {
-                    headedNote(WidgetHeader(title: "Limits", detail: nil, severity: nil), noDataText(snapshot.providers.first))
-                } else {
-                    // Breite messen: Die Tabelle wählt danach Stufe L5, statt im Wort zu brechen.
-                    GeometryReader { geometry in
-                        large(snapshot, width: geometry.size.width)
-                    }
-                }
-                // Abstand zur Fußzeile nur, wenn es eine gibt (Stand über iCloud) – sonst kostete
-                // die leere Fußzeile unten 2 × 12 pt (Designer-Prüfung PR #5, Runde 9).
-                Spacer(minLength: 0)
-                if snapshot.machine != nil {
-                    MachineFooter(snapshot: snapshot).padding(.top, 12)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        case .medium, .small:
-            let shown = Self.resolve(snapshot, provider: provider)
-            VStack(alignment: .leading, spacing: 0) {
-                if let shown, let windows = shown.snapshot?.windows {
-                    // Passt nicht jedes Limit (langer Kontoname, kleine Kachel), lieber eins weniger
-                    // als ein abgeschnittenes – gezeigt werden dann die knappsten.
-                    let most = min(windows.count, size == .medium ? 4 : 2)
-                    // Stufen: volle Meter (alle … einer), dann Kurzmeter (eine Zeile je Limit, Entwurf
-                    // §3/§4.3), zuletzt nur der Kopf mit „+N Limits“ – lieber ein Kurzmeter als keiner,
-                    // und lieber keiner als ein abgeschnittener (Designer-Prüfung PR #5, Runde 11).
-                    let stages = (1...max(most, 1)).reversed().map { (count: $0, short: false) }
-                        + (1...max(most, 1)).reversed().map { (count: $0, short: true) }
-                        + [(count: 0, short: false)]
-                    ViewThatFits(in: .vertical) {
-                        ForEach(stages.indices, id: \.self) { index in
-                            VStack(alignment: .leading, spacing: 8) {
-                                section(shown, columns: size == .medium ? 2 : 1, maxWindows: stages[index].count, compact: true,
-                                        short: stages[index].short)
-                            }
-                        }
-                    }
-                } else if let shown {
-                    headedNote(WidgetHeader(title: shown.name, detail: nil, severity: nil, selection: selectionDetail),
-                               noDataText(shown))
-                } else if let provider {
-                    // Gewähltes Konto steht nicht im Stand: beim Namen nennen, nie als `claude@…`.
-                    headedNote(WidgetHeader(title: LimitsAccounts.choice(for: provider, in: snapshot).title, detail: nil, severity: nil),
-                               LimitsAccounts.missingMessage)
-                } else {
-                    headedNote(WidgetHeader(title: "Limits", detail: nil, severity: nil), noDataText(nil))
-                }
-                Spacer(minLength: 0)
-                if snapshot.machine != nil {
-                    MachineFooter(snapshot: snapshot).padding(.top, 8)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+/// Klein und mittel: ein Konto. Klein zeigt die zwei knappsten Limits, mittel bis zu vier.
+private struct LimitsSingle: View {
+    let snapshot: WidgetSnapshot
+    let provider: WidgetSnapshot.Provider
+    let medium: Bool
+    let now: Date
+    /// „knappstes Konto“ als Pflichtdetail, wenn das gezeigte Konto von selbst wechselt.
+    var tag: String? = nil
+
+    /// Gewähltes Konto bzw. gewählter Anbieter steht nicht (mehr) im Stand.
+    static func missing(snapshot: WidgetSnapshot, name: WidgetTitle?, message: String) -> some View {
+        let title = name ?? WidgetTitle("Limits")
+        return StageLadder {
+            Stage(snapshot: snapshot) {
+                HeaderLine(title: title, detail: nil, severity: nil)
+            } content: { FailureNote(message: message) }
+        } last: {
+            Stage(snapshot: snapshot) {
+                HeaderWrapped(title: .wrapping(titleText(title, .title), words: titleWords(title)), detail: nil, severity: nil)
+            } content: { FailureNote(message: message) }
         }
     }
 
-    private func noData(_ provider: WidgetSnapshot.Provider?) -> some View {
-        note(noDataText(provider))
-    }
-
-    private func noDataText(_ provider: WidgetSnapshot.Provider?) -> String {
-        provider?.message ?? "Noch kein Stand – Token Stats fragt beim nächsten Takt ab."
-    }
-
-    /// Kopf und Hinweis mit Ausweichstufen (`CommandSplit.shortVariants`): Passt der volle Satz
-    /// nicht in die Kachel, steht der kürzere da – nie ragt Text in den unteren Innenrand
-    /// (Designer-Prüfung PR #5, Runde 4: „keine Anmeldung“ in der kleinsten Kachel).
-    private func headedNote(_ header: WidgetHeader, _ text: String) -> some View {
-        ViewThatFits(in: .vertical) {
-            ForEach(CommandSplit.shortVariants(text), id: \.self) { variant in
-                VStack(alignment: .leading, spacing: 8) {
-                    header
-                    note(variant)
-                }
-            }
-        }
-    }
-
-    /// Großes Widget, alle sichtbaren Konten: erst Abschnitte mit allen Limits, passt das
-    /// nicht, die Tabelle mit allen Konten, dann mit Sammelzeile – nichts fällt still weg.
-    @ViewBuilder
-    private func large(_ snapshot: WidgetSnapshot, width: CGFloat) -> some View {
-        let rows = LimitsAccounts.rows(snapshot)
-        let stacked = LimitsAccountTable.needsStacked(rows, total: width)
-        let header = WidgetHeader(title: "Limits", detail: LimitsAccounts.countText(snapshot),
-                                  severity: snapshot.tightest?.window.severity)
-        // Mindestens vier Zeilen, sonst lieber die Abschnitte (Entwurf L4: k = n−1 … 4).
-        let partial = rows.count > 5 ? Array((4...(rows.count - 1)).reversed()) : []
-        ViewThatFits(in: .vertical) {
-            VStack(alignment: .leading, spacing: 12) {
-                ForEach(snapshot.providers) { provider in
-                    if provider.snapshot != nil {
-                        section(provider, columns: 2, maxWindows: 4, compact: true)
-                    } else {
-                        VStack(alignment: .leading, spacing: 6) {
-                            WidgetHeader(title: provider.name, detail: nil, severity: nil)
-                            noData(provider)
-                        }
-                    }
-                }
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                header
-                LimitsAccountTable(rows: rows, shown: rows.count, now: now, stacked: stacked)
-            }
-            ForEach(partial, id: \.self) { shown in
-                VStack(alignment: .leading, spacing: 8) {
-                    header
-                    LimitsAccountTable(rows: rows, shown: shown, now: now, stacked: stacked)
-                }
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                header
-                LimitsAccountTable(rows: rows, shown: min(rows.count, 4), now: now, stacked: stacked)
-            }
-        }
-    }
-
-    private func note(_ text: String) -> some View {
-        CommandText(text)
-            .font(.system(size: 11))
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    @ViewBuilder
-    private func section(_ provider: WidgetSnapshot.Provider, columns: Int, maxWindows: Int, compact: Bool,
-                         short: Bool = false) -> some View {
-        // Ist kein Platz für alle, die knappsten – absteigend nach Prozent, bei Gleichstand in der
-        // Reihenfolge der App (Sven, 27.11.); die übrigen stehen als „+N Limits“ im Kopf. Passen
-        // alle, bleibt die Reihenfolge der App.
-        let picked = LimitsAccounts.pick(provider.snapshot?.windows ?? [], maximum: maxWindows)
-        let windows = picked.shown
-        // Die Spalten sind schmal; der Zusatz „7 d, alle Modelle“ passt nur im großen Widget.
-        let showScope = size == .large
-        let plan = provider.isRateLimited ? "Abfrage pausiert" : provider.snapshot?.account?.plan
-        WidgetHeader(
-            title: provider.name,
-            detail: [plan, LimitsAccounts.hiddenLimitsText(picked.hidden)].compactMap { $0 }.joined(separator: " · ").nilIfEmpty,
-            severity: provider.snapshot?.tightestWindow?.severity,
-            selection: size == .large ? nil : selectionDetail
-        )
-        if short {
-            ShortMeters(windows: windows, now: now)
-        } else if columns == 1 {
-            ForEach(windows) { MeterRow(window: $0, compact: compact, showScope: showScope, stackDetails: true, now: now) }
+    var body: some View {
+        let title = WidgetTitle(provider.name)
+        let severity = provider.snapshot?.tightestWindow?.severity
+        let detail = HeaderDetail.plan(provider.snapshot?.account?.plan, paused: provider.isRateLimited).tagged(tag)
+        if let windows = provider.snapshot?.windows, !windows.isEmpty {
+            ladder(windows: windows, title: title, detail: detail, severity: severity)
         } else {
-            let rows = stride(from: 0, to: windows.count, by: columns).map { Array(windows[$0..<min($0 + columns, windows.count)]) }
-            ForEach(rows.indices, id: \.self) { index in
-                HStack(alignment: .top, spacing: 14) {
-                    ForEach(rows[index]) { MeterRow(window: $0, compact: compact, showScope: showScope, now: now) }
-                    if rows[index].count < columns {
-                        Color.clear.frame(maxWidth: .infinity)
+            failure(title: title, detail: detail)
+        }
+    }
+
+    /// Stufen klein S1–S8, mittel M1–M8 (Konzept „Widgets einheitlich“, 4.3). S5 entfällt:
+    /// Kontonamen haben höchstens 24 Zeichen, mehr als zwei Titelzeilen braucht es nie.
+    @ViewBuilder
+    private func ladder(windows all: [LimitWindow], title: WidgetTitle, detail: HeaderDetail, severity: Severity?) -> some View {
+        let pick = LimitPick.tightest(all, count: medium ? LimitPick.medium : LimitPick.small)
+        let two = LimitPick.tightest(all, count: LimitPick.compact)
+        let required = detail.isRequired
+        // Mittel: Fallen Limits weg (mehr als vier), sagt der Kopf es. Klein zeigt bewusst nur
+        // die zwei knappsten, ohne Hinweis – die übrigen stehen im mittleren Widget und in der App.
+        let fullDetail = medium && pick.hidden > 0 ? detail.with(prefix: WidgetText.hiddenLimitsInApp(pick.hidden)) : detail
+        let words = title.account.map { nameWords($0) } ?? titleWords(title)
+        StageLadder {
+            // S1/M1: Kopf einzeilig mit Detail, alle (bzw. die knappsten) Meter-Blöcke.
+            Stage(snapshot: snapshot) {
+                HeaderLine(title: title, detail: fullDetail, severity: severity)
+            } content: { blocks(pick.shown) }
+            // S2/M2: Kopf ohne Detail (nicht bei Pflichtdetail).
+            if !required {
+                Stage(snapshot: snapshot) {
+                    HeaderLine(title: title, detail: nil, severity: severity)
+                } content: { blocks(pick.shown) }
+            }
+            // M3: zwei knappste Limits, „+N Limits in der App“.
+            if medium && all.count > LimitPick.compact {
+                let hidden = WidgetText.hiddenLimitsInApp(all.count - LimitPick.compact)
+                Stage(snapshot: snapshot) {
+                    HeaderLine(title: title, detail: required ? detail.with(prefix: hidden) : HeaderDetail(text: hidden),
+                               severity: severity)
+                } content: { blocks(two.shown) }
+            }
+            // S3: Kopf zweizeilig · Meter-Block + Kurzmeter.
+            if !detail.isEmpty {
+                Stage(snapshot: snapshot) {
+                    HeaderTwoLines(title: title, detail: detail, severity: severity)
+                } content: { MeterCompact(windows: two.shown, now: now) }
+            }
+            // S4: Titel zweizeilig – am „·“, ohne Kontoteil am Wortende – mit Detail.
+            Stage(snapshot: snapshot) {
+                HeaderWrapped(title: wrappedTitle(title), detail: detail, severity: severity)
+            } content: { MeterCompact(windows: two.shown, now: now) }
+            if title.account != nil {
+                // S6: Kontoname als Titel, „Claude · Tarif“ in der Detailzeile.
+                Stage(snapshot: snapshot) {
+                    HeaderWrapped(title: .wrapping(lastTitle(title), words: words), detail: lastDetail(title, detail),
+                                  severity: severity)
+                } content: { MeterCompact(windows: two.shown, now: now) }
+            }
+            // S7: wie S6, der Zustandspunkt steht in der Detailzeile, der Titel wird breiter.
+            Stage(snapshot: snapshot) {
+                HeaderWrapped(title: .wrapping(lastTitle(title), words: words), detail: lastDetail(title, detail),
+                              severity: severity, dotInDetail: true)
+            } content: { MeterCompact(windows: two.shown, now: now) }
+        } last: {
+            // S8: wie S7, hier darf ein langes Wort zeichenweise brechen.
+            Stage(snapshot: snapshot) {
+                HeaderWrapped(title: .wrapping(lastTitle(title), words: words), detail: lastDetail(title, detail),
+                              severity: severity, dotInDetail: true)
+            } content: { MeterCompact(windows: two.shown, now: now) }
+        }
+    }
+
+    @ViewBuilder
+    private func blocks(_ windows: [LimitWindow]) -> some View {
+        if medium {
+            MeterGrid(windows: windows, now: now)
+        } else {
+            MeterColumn(windows: windows, now: now)
+        }
+    }
+
+    private func wrappedTitle(_ title: WidgetTitle) -> HeaderWrapped.Title {
+        title.account == nil ? .wrapping(titleText(title, .title), words: titleWords(title)) : .split(title)
+    }
+
+    private func lastTitle(_ title: WidgetTitle) -> Text {
+        title.account.map { Text($0).token(.title) } ?? titleText(title, .title)
+    }
+
+    private func lastDetail(_ title: WidgetTitle, _ detail: HeaderDetail) -> HeaderDetail {
+        title.account == nil ? detail : detail.with(prefix: title.provider)
+    }
+
+    private var tagOnly: HeaderDetail? { tag.map { HeaderDetail(tag: $0) } }
+
+    /// F1: Kopf und Hinweis („Anmeldung abgelaufen …“) statt Metern.
+    private func failure(title: WidgetTitle, detail: HeaderDetail) -> some View {
+        let message = provider.message ?? noDataMessage
+        let words = title.account.map { nameWords($0) } ?? titleWords(title)
+        return StageLadder {
+            Stage(snapshot: snapshot) {
+                HeaderLine(title: title, detail: detail, severity: nil)
+            } content: { FailureNote(message: message) }
+            // Ohne Detail – ein Etikett wie „knappstes Konto“ bleibt (Pflichtdetail).
+            Stage(snapshot: snapshot) {
+                HeaderLine(title: title, detail: tagOnly, severity: nil)
+            } content: { FailureNote(message: message) }
+            Stage(snapshot: snapshot) {
+                HeaderWrapped(title: wrappedTitle(title), detail: tagOnly, severity: nil)
+            } content: { FailureNote(message: message) }
+        } last: {
+            Stage(snapshot: snapshot) {
+                HeaderWrapped(title: .wrapping(lastTitle(title), words: words), detail: lastDetail(title, HeaderDetail(tag: tag)),
+                              severity: nil, dotInDetail: true)
+            } content: { FailureNote(message: message) }
+        }
+    }
+}
+
+/// Gemeinsames der Widgets mit allen Konten: Kopf, Sortierung, Abschnitte.
+@MainActor
+private struct AllAccounts {
+    let snapshot: WidgetSnapshot
+    let now: Date
+
+    var providers: [WidgetSnapshot.Provider] { snapshot.providers }
+    var ordered: [WidgetSnapshot.Provider] { LimitsTable.ordered(providers) }
+    var accounts: Bool { WidgetText.hasAccounts(providers) }
+    var title: WidgetTitle { WidgetTitle("Limits") }
+    /// Bei nur einem Anbieter ohne Zählung („Limits“), sonst „4 Anbieter“ bzw. „8 Konten“.
+    var detail: HeaderDetail { HeaderDetail(text: providers.count < 2 ? nil : WidgetText.providerCount(providers)) }
+    var severity: Severity? { snapshot.tightest?.window.severity }
+
+    func stage<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        Stage(snapshot: snapshot) {
+            WideHeader(title: title, detail: detail, severity: severity)
+        } content: { content() }
+    }
+
+    var empty: some View {
+        Stage(snapshot: snapshot) {
+            HeaderLine(title: title, detail: nil, severity: nil)
+        } content: { FailureNote(message: noDataMessage) }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    func sections(_ providers: [WidgetSnapshot.Provider], limit: Int, columns: Int = 2) -> some View {
+        // Bei genau einem Anbieter steht sein Zustand schon im Widgetkopf – kein zweiter Punkt.
+        let dots = self.providers.count > 1
+        return VStack(alignment: .leading, spacing: WidgetSpace.large) {
+            ForEach(providers) { provider in
+                AccountSection(provider: provider, limit: limit, columns: columns, showDot: dots, now: now)
+            }
+        }
+    }
+
+    /// Abschnitte in zwei Spalten, nach geschätzter Höhe ausgeglichen (X2/X3).
+    func sectionColumns(limit: Int) -> some View {
+        let heights = providers.map { AccountSection.estimatedHeight($0, limit: limit, now: now) }
+        let left = ColumnSplit.balanced(heights, spacing: Double(WidgetSpace.large))
+        return HStack(alignment: .top, spacing: 0) {
+            sections(Array(providers.prefix(left)), limit: limit)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+            ColumnRule()
+            sections(Array(providers.dropFirst(left)), limit: limit)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Groß: alle Konten. Erst Abschnitte mit Metern (L1 alle Limits, L2 die zwei knappsten), dann
+/// eine Tabelle mit einer Zeile je Konto (L3), mit Sammelzeile (L4) und zuletzt ohne
+/// Limitnamen-Spalte (L5).
+private struct LimitsLarge: View {
+    let snapshot: WidgetSnapshot
+    let now: Date
+
+    var body: some View {
+        let all = AllAccounts(snapshot: snapshot, now: now)
+        let ordered = all.ordered
+        let accounts = all.accounts
+        let counts = LimitsTable.rowCounts(total: ordered.count)
+        if all.providers.isEmpty {
+            all.empty
+        } else {
+            StageLadder {
+                all.stage { all.sections(all.providers, limit: LimitPick.section) }
+                all.stage { all.sections(all.providers, limit: LimitPick.compact) }
+                all.stage { table(ordered, shown: ordered.count, limitColumn: true, accounts) }
+                ForEach(counts.map { StageID(kind: "L4", count: $0) }) { stage in
+                    all.stage { table(ordered, shown: stage.count, limitColumn: true, accounts) }
+                }
+                ForEach(([ordered.count] + counts).map { StageID(kind: "L5", count: $0) }) { stage in
+                    all.stage { table(ordered, shown: stage.count, limitColumn: false, accounts) }
+                }
+            } last: {
+                all.stage { table(ordered, shown: min(ordered.count, LimitsTable.minimumRows), limitColumn: false, accounts) }
+            }
+        }
+    }
+
+    private func table(_ ordered: [WidgetSnapshot.Provider], shown: Int, limitColumn: Bool, _ accounts: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            AccountTable(rows: Array(ordered.prefix(shown)), limitColumn: limitColumn, accounts: accounts,
+                         probes: Array(ordered.dropFirst(shown)), now: now)
+            if shown < ordered.count {
+                MoreAccounts(rest: Array(ordered.dropFirst(shown)), accounts: accounts)
+            }
+        }
+    }
+}
+
+/// Extragroß: zwei Spalten so breit wie ein großes Widget. X1 Abschnitte über die volle Breite
+/// mit vier Metern je Zeile (bis zwei Konten), X2/X3 Abschnitte zweispaltig, X4 eine Tabelle mit
+/// zwei Limits je Konto, X5 zwei Tabellen nebeneinander, zuletzt mit Sammelzeile.
+private struct LimitsExtraLarge: View {
+    let snapshot: WidgetSnapshot
+    let now: Date
+
+    var body: some View {
+        let all = AllAccounts(snapshot: snapshot, now: now)
+        let ordered = all.ordered
+        let accounts = all.accounts
+        let counts = LimitsTable.rowCounts(total: ordered.count)
+        if all.providers.isEmpty {
+            all.empty
+        } else {
+            StageLadder {
+                if all.providers.count <= 2 {
+                    all.stage { all.sections(all.providers, limit: LimitPick.section, columns: 4) }
+                }
+                all.stage { all.sectionColumns(limit: LimitPick.section) }
+                all.stage { all.sectionColumns(limit: LimitPick.compact) }
+                all.stage {
+                    AccountTable(rows: ordered, limitColumn: true, accounts: accounts, secondLimit: true, now: now)
+                }
+                ForEach(([ordered.count] + counts).map { StageID(kind: "X5", count: $0) }) { stage in
+                    all.stage { twoTables(ordered, shown: stage.count, limitColumn: true, accounts) }
+                }
+                ForEach(([ordered.count] + counts).map { StageID(kind: "X5-kurz", count: $0) }) { stage in
+                    all.stage { twoTables(ordered, shown: stage.count, limitColumn: false, accounts) }
+                }
+            } last: {
+                all.stage {
+                    twoTables(ordered, shown: min(ordered.count, LimitsTable.minimumRows), limitColumn: false, accounts)
+                }
+            }
+        }
+    }
+
+    /// Spaltenweise gefüllt: links die ersten ⌈k/2⌉, rechts der Rest; Sammelzeile über die volle Breite.
+    private func twoTables(_ ordered: [WidgetSnapshot.Provider], shown: Int, limitColumn: Bool, _ accounts: Bool) -> some View {
+        let rows = Array(ordered.prefix(shown))
+        let left = ColumnSplit.halves(rows.count)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: WidgetSpace.column) {
+                AccountTable(rows: Array(rows.prefix(left)), limitColumn: limitColumn, accounts: accounts,
+                             probes: Array(ordered.dropFirst(shown)), now: now)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                AccountTable(rows: Array(rows.dropFirst(left)), limitColumn: limitColumn, accounts: accounts, now: now)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+            if shown < ordered.count {
+                MoreAccounts(rest: Array(ordered.dropFirst(shown)), accounts: accounts)
+                    .padding(.top, 4)
+            }
+        }
+    }
+}
+
+/// Konto-Abschnitt: Kopfzeile 14 (Name · Tarif · „+1 Limit“ · Punkt, bei genau einem Anbieter
+/// ohne Punkt) · 6 · Meter in zwei
+/// (extragroß X1: vier) Spalten. Fehlerkonto: Kopfzeile + Hinweis mit Warnsymbol, höchstens
+/// zwei Zeilen.
+private struct AccountSection: View {
+    let provider: WidgetSnapshot.Provider
+    let limit: Int
+    var columns = 2
+    var showDot = true
+    let now: Date
+
+    var body: some View {
+        let windows = provider.snapshot?.windows ?? []
+        let pick = LimitPick.tightest(windows, count: limit)
+        VStack(alignment: .leading, spacing: WidgetSpace.small) {
+            OneLine { head(hidden: pick.hidden) }
+            if windows.isEmpty {
+                FailureNote(message: provider.message ?? noDataMessage, font: .meta, lines: 2)
+            } else {
+                MeterGrid(windows: pick.shown, now: now, showScope: true, columns: columns)
+            }
+        }
+    }
+
+    /// Geschätzte Höhe nach der Maßtabelle – nur, um die Abschnitte auf zwei Spalten zu verteilen.
+    static func estimatedHeight(_ provider: WidgetSnapshot.Provider, limit: Int, now: Date) -> Double {
+        let head = Double(WidgetFont.row.lineHeight + WidgetSpace.small)
+        let windows = LimitPick.tightest(provider.snapshot?.windows ?? [], count: limit).shown
+        guard !windows.isEmpty else { return head + 2 * Double(WidgetFont.meta.lineHeight) }
+        func block(_ window: LimitWindow) -> Double {
+            let elapsed = window.elapsedFraction(now: now)
+            var height = 14.0 + 3 + 6
+            if window.resetsAt != nil || elapsed != nil { height += 3 }
+            if window.resetsAt != nil { height += 12 }
+            if elapsed != nil && window.windowLength != nil { height += 12 }
+            return height
+        }
+        let rows = stride(from: 0, to: windows.count, by: 2).map {
+            windows[$0..<min($0 + 2, windows.count)].map(block).max() ?? 0
+        }
+        return head + rows.reduce(0, +) + Double(WidgetSpace.medium) * Double(rows.count - 1)
+    }
+
+    private func head(hidden: Int) -> some View {
+        HStack(spacing: 0) {
+            titleText(WidgetTitle(provider.name), .row).lineBox(.row)
+            let detail = HeaderDetail.plan(provider.snapshot?.account?.plan, paused: provider.isRateLimited)
+            if !detail.isEmpty {
+                detail.textView.lineBox(.meta)
+                    .padding(.leading, WidgetSpace.small)
+            }
+            Spacer(minLength: WidgetSpace.small)
+            if hidden > 0 {
+                Text(WidgetText.hiddenLimits(hidden)).token(.meta).foregroundStyle(.secondary)
+                    .lineBox(.meta)
+                    .padding(.trailing, WidgetSpace.small)
+            }
+            if showDot && !provider.isFailing {
+                StatusDot(severity: provider.snapshot?.tightestWindow?.severity)
+            }
+        }
+        .rowBox(WidgetFont.row.lineHeight)
+    }
+}
+
+/// Tabelle: Kopf „Konto“ | „Knappstes Limit“ (über Limitname, Balken und Prozent) · 4 · Zeilen
+/// mind. 20 pt mit Trennlinie, schon sortiert (`LimitsTable.ordered`). Extragroß X4 hat eine
+/// zweite Gruppe „Zweites Limit“, 16 pt neben der ersten.
+private struct AccountTable: View {
+    let rows: [WidgetSnapshot.Provider]
+    let limitColumn: Bool
+    let accounts: Bool
+    var secondLimit = false
+    /// Konten in der Sammelzeile: Ihre Namen werden unsichtbar in derselben Spaltenbreite
+    /// geprüft. Passt dort ein Wort nicht, scheitert die Stufe, und L5/X5-kurz mit breiterer
+    /// Namensspalte übernimmt, statt das Konto nur wegen der Breite zu verstecken.
+    var probes: [WidgetSnapshot.Provider] = []
+    let now: Date
+
+    private var group: CGFloat {
+        (limitColumn ? WidgetMetric.limitColumn + WidgetSpace.medium : 0)
+            + WidgetMetric.tableBar + WidgetSpace.medium + WidgetMetric.percentColumn
+    }
+
+    private var span: CGFloat {
+        secondLimit ? group * 2 + WidgetSpace.column : group
+    }
+
+    var body: some View {
+        ProbeLayout {
+            table
+            ForEach(probes) { provider in
+                HStack(spacing: WidgetSpace.medium) {
+                    nameCell(provider, window: nil)
+                    Color.clear.frame(width: span, height: 0)
+                }
+                .hidden()
+            }
+        }
+    }
+
+    private var table: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: WidgetSpace.medium) {
+                Line(accounts ? "Konto" : "Anbieter", .meta, color: .secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: WidgetSpace.column) {
+                    Line("Knappstes Limit", .meta, color: .secondary)
+                        .frame(width: group, alignment: .leading)
+                    if secondLimit {
+                        Line("Zweites Limit", .meta, color: .secondary)
+                            .frame(width: group, alignment: .leading)
                     }
                 }
             }
+            .padding(.bottom, 4)
+            ForEach(rows) { provider in
+                row(provider)
+                Rectangle().fill(.separator).frame(height: WidgetMetric.hairline)
+            }
+        }
+    }
+
+    private func row(_ provider: WidgetSnapshot.Provider) -> some View {
+        let windows = LimitPick.descending(provider.snapshot?.windows ?? [], count: secondLimit ? 2 : 1)
+        return HStack(alignment: .center, spacing: WidgetSpace.medium) {
+            nameCell(provider, window: windows.first)
+            if windows.isEmpty {
+                // Fehlerkonto: Hinweis über den Limitspalten, bei Bedarf zweizeilig – nie gekürzt.
+                CappedText(text: warningSymbol() + Text(" ")
+                               + Text(provider.message ?? "Noch kein Stand.").token(.meta).foregroundStyle(.secondary),
+                           font: .meta, lines: 2)
+                    .frame(width: span, alignment: .leading)
+            } else {
+                HStack(spacing: WidgetSpace.column) {
+                    cells(windows[0], paused: provider.isRateLimited)
+                    if secondLimit {
+                        if windows.count > 1 {
+                            cells(windows[1], paused: provider.isRateLimited)
+                        } else {
+                            Color.clear.frame(width: group, height: 0)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.vertical, WidgetSpace.tight)
+        .frame(minHeight: WidgetMetric.tableRow)
+    }
+
+    /// Name, höchstens drei Zeilen, Umbruch nur am „·“ und an Wortgrenzen. L5/X5-kurz: Ohne
+    /// Spalte steht der Limitname als zweite Zeile darunter – er fällt nie weg.
+    private func nameCell(_ provider: WidgetSnapshot.Provider, window: LimitWindow?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            CappedText(text: titleText(WidgetTitle(provider.name), .row), font: .row, lines: 3,
+                       words: titleWords(WidgetTitle(provider.name)))
+            if !limitColumn, let window {
+                Line((pauseSymbol(provider.isRateLimited)
+                      + Text(WidgetText.limitLine(window, paused: provider.isRateLimited)))
+                    .token(.meta).foregroundStyle(.secondary), .meta)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Limitname (70) · Balken 4 (72) · Prozent (38). Bei pausierter Abfrage steht das
+    /// Pause-Symbol vor dem Limitnamen; passt beides nicht in die Spalte, scheitert die Stufe,
+    /// statt dass der Name wegfällt.
+    private func cells(_ window: LimitWindow, paused: Bool) -> some View {
+        HStack(spacing: WidgetSpace.medium) {
+            if limitColumn {
+                Line((pauseSymbol(paused) + Text(window.name)).token(.meta).foregroundStyle(.secondary), .meta)
+                    .frame(width: WidgetMetric.limitColumn, alignment: .leading)
+            }
+            MeterBar(percent: window.percent, elapsed: window.elapsedFraction(now: now),
+                     color: window.severity.color, markHeight: WidgetMetric.shortMark)
+                .frame(width: WidgetMetric.tableBar, height: WidgetMetric.shortBar)
+            PercentLabel(window: window)
+                .frame(width: WidgetMetric.percentColumn, alignment: .trailing)
+        }
+    }
+
+    private func pauseSymbol(_ paused: Bool) -> Text {
+        paused ? Text(Image(systemName: "pause.fill")).font(.system(size: 9)) + Text(" ") : Text("")
+    }
+}
+
+/// Sammelzeile „+7 weitere Konten · höchstens 26 %“.
+private struct MoreAccounts: View {
+    let rest: [WidgetSnapshot.Provider]
+    let accounts: Bool
+
+    var body: some View {
+        CappedText(text: Text(WidgetText.moreAccounts(rest, accounts: accounts))
+            .token(.meta).foregroundStyle(.secondary).monospacedDigit(), font: .meta, lines: 2)
+            .padding(.vertical, WidgetSpace.tight)
+            .frame(minHeight: WidgetMetric.tableRow, alignment: .leading)
+    }
+}
+
+/// Erstes Kind ist der Inhalt, die übrigen sind unsichtbare Proben: Meldet eine Probe
+/// „passt nicht“ (Höhe `WidgetFit.overflow`), scheitert der ganze Inhalt.
+private struct ProbeLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let content = subviews.first else { return .zero }
+        let size = content.sizeThatFits(proposal)
+        let failed = subviews.dropFirst().contains {
+            $0.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)).height >= WidgetFit.overflow
+        }
+        return failed ? CGSize(width: size.width, height: WidgetFit.overflow) : size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading,
+                              proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
+        for probe in subviews.dropFirst() {
+            probe.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: 0))
         }
     }
 }
