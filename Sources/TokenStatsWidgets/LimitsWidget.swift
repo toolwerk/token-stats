@@ -26,6 +26,8 @@ struct LimitsConfigurationIntent: WidgetConfigurationIntent {
 
 // MARK: Timeline
 
+/// Einträge im Viertelstundentakt und zu den Resets (`WidgetTimeline`), damit Pace-Marke und
+/// „Reset in …“ weiterrücken; neuen Inhalt stößt die App per `reloadAllTimelines()` an.
 struct LimitsEntry: TimelineEntry {
     let date: Date
     let snapshot: WidgetSnapshot?
@@ -43,8 +45,15 @@ struct LimitsTimelineProvider: AppIntentTimelineProvider {
     }
 
     func timeline(for configuration: LimitsConfigurationIntent, in context: Context) async -> Timeline<LimitsEntry> {
-        let entry = LimitsEntry(date: .now, snapshot: WidgetSnapshot.loadForWidgets(), provider: configuration.provider.providerID)
-        return Timeline(entries: [entry], policy: .never)
+        #if DEBUG
+        WidgetSizeLog.log("limits", family: context.family, size: context.displaySize)
+        #endif
+        let snapshot = WidgetSnapshot.loadForWidgets()
+        let plan = WidgetTimeline.plan(now: .now, snapshot: snapshot)
+        let entries = plan.dates.map {
+            LimitsEntry(date: $0, snapshot: snapshot?.current(at: $0), provider: configuration.provider.providerID)
+        }
+        return Timeline(entries: entries, policy: .after(plan.reloadAfter))
     }
 }
 
@@ -58,7 +67,7 @@ struct LimitsWidget: Widget {
             LimitsWidgetEntryView(entry: entry)
         }
         .configurationDisplayName("Limits")
-        .description("Die Meter eines Anbieters mit Reset-Zeit und Pace-Marke – wie im Popover.")
+        .description("Die Meter eines Anbieters mit Reset-Zeit und Pace-Marke – wie im Popover. Groß und extragroß zeigen alle Anbieter.")
         .supportedFamilies(WidgetFamily.limitsFamilies)
     }
 }
@@ -80,7 +89,7 @@ struct LimitsWidgetEntryView: View {
             LimitsWidgetView(snapshot: entry.snapshot, provider: entry.provider, size: family.size, now: entry.date)
             #endif
         }
-        .widgetURL(WidgetLink.url(.init(page: .limits, provider: family.size == .large ? nil : shown)))
+        .widgetURL(WidgetLink.url(.init(page: .limits, provider: family.size.showsAllAccounts ? nil : shown)))
         .containerBackground(.fill.tertiary, for: .widget)
     }
 }

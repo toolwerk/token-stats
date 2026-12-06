@@ -405,7 +405,10 @@ struct LimitWindow {
 ### Widgets (Issue #10, umgesetzt 26.10.2026)
 
 Verbrauch und Limits ohne Klick aufs Menüleistensymbol: zwei WidgetKit-Widgets für
-Mitteilungszentrale und Schreibtisch, je klein, mittel und groß.
+Mitteilungszentrale und Schreibtisch, je klein, mittel und groß, auf dem Mac dazu extragroß
+(nur Schreibtisch; iOS bleibt bei klein bis groß). Extragroß wird **immer** angeboten, auch
+bei nur einem oder zwei Konten – `systemExtraLarge` steht ohne Bedingung in den
+`supportedFamilies` (Sven, 27.11.2026).
 
 - **„Verbrauch“:** Tokens und API-Vergleichswert, klein als zwei Kennzahlen, mittel dazu
   das Tagesdiagramm (bei „Heute“ stattdessen Input/Output/Cache), groß zusätzlich die
@@ -413,10 +416,60 @@ Mitteilungszentrale und Schreibtisch, je klein, mittel und groß.
   sind Widget-Konfiguration per `AppIntent`. Der Zeitraum gilt für alle Größen – auch für
   das kleine Widget, damit die Einstellung nicht in einer Größe wirkungslos ist.
   Der Geldbetrag erscheint nur, wenn „API-Vergleichswert in Geld anzeigen“ an ist.
-- **„Limits“:** die Meter-Zeilen mit Pace-Marke wie im Popover, klein zwei Fenster,
-  mittel bis zu vier in zwei Spalten, groß alle Anbieter. Anbieter wählbar, Standard ist
-  der mit dem knappsten Limit. In den schmalen Spalten fällt der Zusatz („7 d, alle
-  Modelle“) weg, klein stehen Reset und Pace untereinander.
+  Extragroß zeigt das Tagesdiagramm über die volle Breite und die Modelle in zwei Spalten.
+- **„Limits“:** die Meter mit Pace-Marke wie im Popover. Klein und mittel zeigen genau ein
+  Konto: klein die **zwei knappsten Limits** (bei Claude Woche und Opus; Session steht im
+  mittleren Widget und in der App, Sven 27.11.2026), mittel bis zu vier in zwei Spalten.
+  Groß und extragroß zeigen alle Anbieter bzw. Konten, Fehlerkonten eingeschlossen.
+  Anbieter wählbar, Standard ist „Knappstes Limit“. Reset und Pace stehen in allen Größen
+  untereinander; der Zusatz („7 d“, „Wochenlimit“) steht nur in Abschnitten groß/extragroß
+  und nur, wenn er passt.
+- **Gestaltung (Entwurf „Widgets einheitlich“, 27.11.2026):** Systemschrift in fünf Graden
+  (Titel 13/16, Kennzahl 20/24 und 15/18, Zeile 11/14, Meta 10/12), Abstände 3 · 6 · 8 · 12 ·
+  16 pt, kein eigener Außenrand, kein `minimumScaleFactor`, nie „…“, nie ein Bruch mitten im
+  Wort. Einzeilige Texte haben einen festen Rahmen in Zeilenhöhe. Prozentwerte stehen
+  einzeilig in einer mindestens 38 pt breiten Spalte („100 %“ ist der Grenzfall). Farben nur
+  aus `Severity` (ab 80 % warn, ab 100 % crit), keine eigenen Schwellen in den Views. Bei
+  genau einem Anbieter entfällt der Zustandspunkt im Abschnittskopf, der im Widgetkopf
+  bleibt. Jede Größe hat eine
+  **Stufenleiter** von reich nach knapp, `ViewThatFits(in: .vertical)` nimmt die erste, die
+  ganz passt: klein S1–S8 (Kopf mit Detail → ohne Detail → zweizeilig → Titel am „·“ →
+  Kontoname als Titel → Punkt in der Detailzeile → als letzte Stufe Zeichenumbruch), groß
+  L1–L5 (Abschnitte mit allen bzw. den zwei knappsten Limits → Tabelle mit einer Zeile je
+  Konto und seinem knappsten Limit → mit Sammelzeile „+7 weitere Konten · höchstens 26 %“ →
+  Limitname als zweite Zeile unter dem Kontonamen statt in eigener Spalte), extragroß X1–X5
+  (Abschnitte über die volle Breite bzw. zweispaltig → eine Tabelle mit zwei Limits je
+  Konto → zwei Tabellen nebeneinander, mit Sammelzeile → X5-kurz mit dem Limitnamen unter
+  dem Kontonamen). Der Limitname fällt nie weg, bei pausierter Abfrage steht „pausiert“
+  mit Pause-Symbol dabei. Zeigt eine Stufe nur einen Teil der Limits (klein, M3, L2, X3),
+  sind es die knappsten, **absteigend nach Prozent**; zeigt sie alle, bleibt die
+  Reihenfolge der App. Kontonamen in Tabellen haben höchstens drei Zeilen und brechen nur
+  am „·“ und an Wortgrenzen; ist ein Wort breiter als die Spalte, scheitert die Stufe –
+  auch für Konten in der Sammelzeile, damit ein langer Name nicht nur wegen der Breite in
+  der Sammelzeile verschwindet, sondern die Stufe mit breiterer Namensspalte übernimmt.
+  In Tabellen stehen Konten mit Fehler oben, dann absteigend nach knappstem Limit; weil
+  absteigend sortiert ist, steckt in der Sammelzeile nie ein knapperes Konto als die
+  gezeigten (Fehlerkonten darin nennt sie: „· 2 mit Fehler“). Die letzte Stufe jeder Leiter
+  prüft nicht streng: Dort brechen einzeilige Texte um, statt am Rand abgeschnitten zu werden. Geprüft gegen die kleinste reale Mac-Kachel
+  (164 / 344 × 164 / 344 × 344 / 704 × 344 pt, Rand 18; extragroß aus dem Raster
+  abgeleitet, nicht gemessen); Debug-Builds loggen `context.displaySize`. Maße, Stufen und
+  Mockups: `konzept.md` des Designers (Thread `design/widgets-einheitlich`). Die Regeln
+  (Auswahl, Sortierung, Texte) liegen testbar in `WidgetLayout.swift` in TokenStatsCore.
+- **Mehrere Konten je Anbieter (kommt mit PR #2), Variante B, Sven 27.11.2026:** Ein
+  gespeichertes „Claude“ zeigt das **Standardkonto** – es behält die ID `claude`, bestehende
+  Widgets zeigen nach dem Update dasselbe wie vorher. Das knappste Claude-Konto bekommt
+  einen eigenen Eintrag „Claude – knappstes Konto“ (Vorschlag-ID `claude@knappstes`, erster
+  Eintrag der Claude-Gruppe); dort ist das Detail „knappstes Konto“ Pflicht und fällt in
+  keiner Stufe weg (`HeaderDetail.required`). Das frühere Verhalten „gespeicherter Anbieter
+  zeigt das knappste Konto“ (Variante A) ist verworfen. Titel heißen „Claude · Privat“
+  (Anbieter semibold, Konto regular), im Kopf steht wie überall der Tarif, nie
+  „Standardkonto“.
+- **Kontonamen höchstens 24 Zeichen** (Sven, 27.11.2026): Die Grenze gilt bei der
+  **Eingabe** (`AccountName.maxLength`, `AccountName.sanitized` in TokenStatsCore; das
+  Eingabefeld kommt mit PR #2), angezeigt wird nie gekürzt. Damit braucht ein Name in jeder
+  Größe höchstens zwei Titelzeilen. Ein Einwort-Name ab 15 Zeichen bricht im kleinen
+  Widget in der letzten Stufe zeichenweise; dafür zeigt das Eingabefeld den Hinweis
+  „mit Leerzeichen oder Bindestrich lesbarer“ (`AccountName.needsReadabilityHint`).
 - Klick aufs Widget öffnet das Popover auf der passenden Seite und beim passenden
   Anbieter, über das URL-Schema `tokenstats://usage|limits?provider=…&period=…`.
 - **Datenweg:** Die Erweiterung ist sandboxed, fragt keine Endpunkte ab, liest keine
@@ -424,8 +477,18 @@ Mitteilungszentrale und Schreibtisch, je klein, mittel und groß.
   Group – Limits je Anbieter und die fertig gerechneten Zusammenfassungen je Zeitraum,
   einige Kilobyte – und stößt `reloadAllTimelines()` an. Ein neuer Limit-Stand lädt
   sofort neu, Verbrauchsänderungen allein höchstens alle 300 s (wie der Abfragetakt),
-  damit das Neuladen nicht im 60-s-Takt des Log-Scans läuft. Timeline: eine Entry,
-  `policy: .never`. Ohne Datei zeigt das Widget „Token Stats öffnen“ statt Nullwerten.
+  damit das Neuladen nicht im 60-s-Takt des Log-Scans läuft. Ein Abruf ohne neuen Inhalt
+  (nur `fetchedAt` neu, Reset-Zeit auf unter 60 s gleich) schreibt die Datei, lädt aber
+  nicht neu: Das Budget von WidgetKit ist knapp, und ist es aufgebraucht, bleiben die
+  Widgets stehen (`WidgetReload` in TokenStatsCore). Die iCloud-Übertragung folgt weiter
+  jedem neuen Abruf, damit das iPhone „vor 2 Min.“ zeigt.
+- **Timeline:** Einträge jetzt, dann im 15-Minuten-Raster für 6 h, dazu zu den
+  Reset-Zeiten der Fenster, um lokale Mitternacht und zum Ende des Tages, den „Heute“
+  abdeckt; danach `policy: .after(letzter Eintrag)` (`WidgetTimeline`). Jeder Eintrag zeigt
+  den Stand zu seinem Zeitpunkt: Fenster mit vergangenem Reset stehen auf 0 % wie in der
+  App, „Heute“ fällt nach dem Tageswechsel weg („Keine Einträge“), bis die App neu
+  schreibt. So rücken Pace-Marke und „Reset in …“ weiter, ohne die App aufzuwecken.
+  Ohne Datei zeigt das Widget „Token Stats öffnen“ statt Nullwerten.
 - **App Group mit Team-ID-Präfix** (`<Team-ID>.de.mahype.TokenStats`, nicht `group.…`
   wie im Issue vorgeschlagen): Xcode verlangt für `group.`-Kennungen auf dem Mac ein
   Provisioning-Profil, und macOS lässt nur Apps desselben Teams an den Container –
@@ -434,7 +497,18 @@ Mitteilungszentrale und Schreibtisch, je klein, mittel und groß.
   Info.plist von App und Erweiterung. Im Release ist das `2GA7DQ3P3Z.…`; `sign-sparkle.sh`
   signiert die App mit `--preserve-metadata=entitlements` nach, die App Group bleibt also
   erhalten. Debug-Builds signiert das Makefile mit einem vorhandenen
-  Apple-Development-Zertifikat, sonst ad hoc ohne Widget-Daten.
+  Apple-Development-Zertifikat, sonst mit Developer ID Application, sonst ad hoc ohne
+  Widget-Daten (laute Warnung bei `make build`/`run`/`test`). Ohne Team in der Info.plist
+  gibt es keine App Group – kein stiller Rückfall auf die Release-Gruppe, sondern eine
+  Meldung in der Konsole.
+- **Debug getrennt vom Release:** Configuration Debug hat eigene Kennungen,
+  `de.mahype.TokenStats.debug` und `de.mahype.TokenStats.debug.Widgets`, und die App Group
+  `<Team-ID>.de.mahype.TokenStats.debug`. Sonst verdrängt jeder Worktree-Build die
+  installierte App bei LaunchServices und pluginkit (gleiche Bundle-ID, anderer Pfad), und
+  chronod kann die Widgets aus der falschen, womöglich ad hoc signierten Kopie laden. Release, iOS-Targets, URL-Schema
+  `tokenstats://` und die Widget-`kind`-Kennungen bleiben gleich. Debug hat damit eigene
+  UserDefaults (`de.mahype.TokenStats.debug`); `state.json` und `usage.sqlite` teilen sich
+  Debug und Release weiter.
 - **Gemeinsamer Kern `TokenStatsCore`** (lokales Swift-Paket): `Format`, `ProviderSnapshot`,
   `TokenCounts`/`PriceTable`, `UsagePeriod`/`UsageSummary`, Zustandsfarben, `MeterRow`,
   `DayChart`, die Widget-Views und die Demo-Werte. App und Erweiterung binden es statisch
@@ -451,7 +525,7 @@ selbst und fragt keinen Anbieter ab – es hat weder Zugangsdaten noch Logs.
   `version`, `payload` als JSON). Eigene Zone statt Abfrage, weil `recordZoneChanges`
   keinen Index im CloudKit-Dashboard braucht und eine `CKRecordZoneSubscription` den
   stillen Push liefert. Übertragen wird im Takt der Widget-Timeline (neuer Limit-Stand
-  sofort, Verbrauch allein alle 300 s), nie doppelt.
+  sofort, Verbrauch allein alle 300 s) und bei jedem neuen Abruf, nie doppelt.
 - **Standard aus:** Einstellung „Stand nach iCloud übertragen“ unter „iPhone“, damit
   „keine Cloud“ für Nutzer ohne iPhone weiter gilt. Ausgegraut, wenn der Build keine
   iCloud-Berechtigung trägt (Prüfung per `SecTaskCopyValueForEntitlement`, weil
