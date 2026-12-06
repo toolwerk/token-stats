@@ -18,7 +18,7 @@
         </dict>
     </array>
     <key>SUFeedURL</key>
-    <string>https://mahype.github.io/token-stats/appcast.xml</string>
+    <string>https://toolwerk.github.io/token-stats/appcast.xml</string>
     <key>SUPublicEDKey</key>
     <string>ZZB6IRFHcKbhOmxq4+7cKEnwZ+zXYXnRh2bwLCSwBDM=</string>
     <key>SUEnableAutomaticChecks</key>

@@ -5,8 +5,8 @@
 [![Linux: in Arbeit](https://img.shields.io/badge/Linux-in%20Arbeit-orange.svg?logo=linux&logoColor=white)](#linux-in-arbeit)
 [![Swift 6](https://img.shields.io/badge/Swift-6-F05138.svg?logo=swift&logoColor=white)](https://www.swift.org)
 [![SwiftUI](https://img.shields.io/badge/UI-SwiftUI-0A84FF.svg)](https://developer.apple.com/xcode/swiftui/)
-[![Release](https://img.shields.io/github/v/release/mahype/token-stats?label=release&color=blue)](https://github.com/mahype/token-stats/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/mahype/token-stats/total?label=downloads&color=blue)](https://github.com/mahype/token-stats/releases)
+[![Release](https://img.shields.io/github/v/release/toolwerk/token-stats?label=release&color=blue)](https://github.com/toolwerk/token-stats/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/toolwerk/token-stats/total?label=downloads&color=blue)](https://github.com/toolwerk/token-stats/releases)
 [![Status: v2 in Arbeit](https://img.shields.io/badge/status-v2%20in%20Arbeit-orange.svg)](#roadmap)
 [![Anbieter: Antigravity · Claude Code · Codex · Ollama](https://img.shields.io/badge/Anbieter-Antigravity%20%C2%B7%20Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Ollama-8A63D2.svg)](#anbieter)
 [![Zugangsdaten nur lesen](https://img.shields.io/badge/Zugangsdaten-nur%20lesen-brightgreen.svg)](#was-die-app-liest-speichert-und-kontaktiert)
@@ -180,7 +180,7 @@ Keine Pakete, kein Framework, keine Laufzeit – ein einzelnes `.app`.
 
 ### macOS
 
-**[⬇ Token Stats herunterladen](https://github.com/mahype/token-stats/releases/latest)** –
+**[⬇ Token Stats herunterladen](https://github.com/toolwerk/token-stats/releases/latest)** –
 unter *Assets* die Datei `Token-Stats-<Version>.dmg`.
 
 1. Das DMG öffnen und **Token Stats** auf **Programme** ziehen.
@@ -201,7 +201,7 @@ Mit Xcode 16 oder neuer (Swift 6) und [XcodeGen](https://github.com/yonaskolb/Xc
 
 ```bash
 brew install xcodegen
-git clone https://github.com/mahype/token-stats.git
+git clone https://github.com/toolwerk/token-stats.git
 cd token-stats
 make run
 ```
@@ -302,7 +302,7 @@ im Browser oder in einer Desktop-App verbrauchst, fehlt dort.
 | Codex-Kontingent | `chatgpt.com/backend-api/wham/usage` |
 | Ollama-Kontingent, Statistik und Plan | `ollama.com/api/balance`, `ollama.com/api/usage` und `ollama.com/api/me` |
 | Antigravity-Kontingent und Plan | `daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary` und `:loadCodeAssist` |
-| Update-Prüfung (täglich, abschaltbar) | `mahype.github.io/token-stats/appcast.xml`, Download von `github.com` |
+| Update-Prüfung (täglich, abschaltbar) | `toolwerk.github.io/token-stats/appcast.xml`, Download von `github.com` |
 
 - **Zugangsdaten werden nur gelesen** – nicht kopiert, nicht ins App-Verzeichnis
   gespiegelt, nicht erneuert. Ist ein Token abgelaufen, zeigt die App einen Hinweis;

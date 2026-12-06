@@ -106,7 +106,7 @@ public sealed class SettingsWindow : Window
 
         Section(root, "Info");
         root.Children.Add(new TextBlock { Text = $"Version {Version}", Margin = new Thickness(0, 4, 0, 0) });
-        Note(root, "Automatische Updates gibt es bisher nur in der macOS-Version. Neue Versionen: github.com/mahype/token-stats/releases");
+        Note(root, "Automatische Updates gibt es bisher nur in der macOS-Version. Neue Versionen: github.com/toolwerk/token-stats/releases");
 
         return root;
     }

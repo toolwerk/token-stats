@@ -3,44 +3,49 @@
 Jede Version hat einen Abschnitt `## X.Y.Z`. `make publish` übernimmt ihn als Text für
 das GitHub-Release und für den Update-Dialog in der App.
 
-## Unveröffentlicht
+## 0.5.0
 
 - **Mehrere Konten je Anbieter:** Wer zwei Claude- oder Codex-Abos hat (etwa privat und
   Firma), sieht jetzt beide. Token Stats findet Ordner wie `~/.claude-2` selbst, weitere fügst
   du in den Einstellungen unter „Konten“ hinzu. Limits gelten je Konto, der Verbrauch wird je
-  Anbieter zusammengerechnet. Gilt für macOS, Windows und die Linux-Widgets.
+  Anbieter zusammengerechnet.
 - **Popover:** Die Anbieter-Tabs bleiben, wie sie waren. Hat ein Anbieter mehrere Konten,
   wählst du das Konto auf „Limits“ in einer Leiste darunter. Sie bricht bei vielen Konten um
   und kürzt keine Namen. Ein Konto, dessen Ordner fehlt oder das nicht angemeldet ist, bleibt
-  grau mit „!“ sichtbar und sagt, was zu tun ist.
+  grau mit „!“ sichtbar und sagt, was zu tun ist. Befehle in Hinweisen stehen in einer
+  eigenen Zeile und lassen sich per Rechtsklick kopieren.
 - **Einstellungen „Konten“:** Konten stehen in Gruppen je Anbieter, mit Herkunft, E-Mail und
   Ordner. Die Bezeichnung änderst du über den Stift, höchstens 24 Zeichen. Fehlt ein von Hand
   hinzugefügter Ordner oder gehört er zum selben Konto wie ein anderer, sagt die Zeile das,
   und du kannst ihn entfernen.
-- **Widget „Limits“:** Die Auswahl nennt jedes Konto beim Namen, dazu „Claude – knappstes
-  Konto“. Ein bestehendes Widget auf „Claude“ zeigt weiter das Standardkonto. Das große
-  Widget zeigt bei vielen Konten eine Zeile je Konto mit dem knappsten Limit; was nicht mehr
-  passt, fasst eine Zeile zusammen („+7 weitere Konten · höchstens 26 %“).
-- **Widgets bleiben aktuell:** Pace-Marke und „Reset in …“ rücken jetzt alle 15 Minuten
-  weiter, ein abgelaufenes Limit steht zur Reset-Zeit auf 0 %, und „Heute“ springt um
-  Mitternacht auf den neuen Tag, auch wenn die App gerade nichts Neues meldet. Die App lädt
-  die Widgets nur noch neu, wenn sich wirklich etwas geändert hat, statt bei jeder Abfrage.
-  Das schont das Kontingent, das macOS fürs Neuladen von Widgets vergibt; ist es
-  aufgebraucht, bleiben Widgets stehen.
-- **Widgets einheitlich gestaltet:** Alle Widgets nutzen dieselben fünf Schriftgrößen und
-  festen Abstände; Text wird nicht mehr verkleinert und nie mit „…“ abgeschnitten. Passt
-  nicht alles, wählt das Widget eine knappere Darstellung. Das große Limits-Widget läuft
-  nicht mehr über: Es zeigt alle Anbieter, bei Platzmangel als Tabelle mit dem knappsten
-  Limit je Anbieter, und auch Anbieter mit Fehler („Anmeldung abgelaufen“). Das kleine
-  Limits-Widget zeigt die zwei knappsten Limits (bei Claude Woche und Opus). Lange
-  Kontonamen brechen in der Tabelle an Wortgrenzen um, und der Name des knappsten Limits
-  bleibt immer sichtbar.
-- **Neu: extragroße Widgets auf dem Mac** (nur Schreibtisch): Limits aller Anbieter in zwei
+- **Widget „Limits“ mit Kontoauswahl:** Die Auswahl nennt jedes Konto beim Namen, dazu
+  „Claude – knappstes Konto“. Ein bestehendes Widget auf „Claude“ zeigt weiter das
+  Standardkonto. Große Widgets zeigen bei vielen Konten eine Zeile je Konto mit dem
+  knappsten Limit; was nicht mehr passt, fasst eine Zeile zusammen („+7 weitere Konten ·
+  höchstens 26 %“).
+- **Widgets repariert:** Pace-Marke und „Reset in …“ rücken alle 15 Minuten weiter, ein
+  abgelaufenes Limit steht zur Reset-Zeit auf 0 %, und „Heute“ springt um Mitternacht auf den
+  neuen Tag, auch wenn die App gerade nichts Neues meldet. Die App lädt die Widgets nur noch
+  neu, wenn sich wirklich etwas geändert hat. Das schont das Kontingent, das macOS fürs
+  Neuladen von Widgets vergibt; ist es aufgebraucht, bleiben Widgets stehen.
+- **Widgets einheitlich gestaltet:** Alle Widgets nutzen dieselben Schriftgrößen und festen
+  Abstände; Text wird nicht mehr verkleinert und nie mit „…“ abgeschnitten. Passt nicht
+  alles, wählt das Widget eine knappere Darstellung. Das große Limits-Widget läuft nicht mehr
+  über und zeigt auch Konten mit Fehler. Das kleine Limits-Widget zeigt die zwei knappsten
+  Limits. Balken sind wieder 6 pt hoch, Kurzbalken 4 pt.
+- **Neu: extragroße Widgets auf dem Mac** (nur Schreibtisch): Limits aller Konten in zwei
   Spalten, Verbrauch mit breitem Tagesdiagramm und Modellen in zwei Spalten.
+- **Windows:** Mehrere Konten wie auf dem Mac (`%USERPROFILE%\.claude-*`, Abschnitt „Konten“,
+  Kontoleiste im Popup), Befehle in Hinweisen als eigene Zeile, bessere Kontraste.
+- **Linux:** Die Tray- und Plasma-Widgets zeigen ein Konto je Tab (`~/.claude-*`,
+  `CLAUDE_CONFIG_DIR`, `TOKENSTATS_CLAUDE_DIRS`) und Fehler als ganzen Satz, mit Zahlen und
+  Wochentagen auf Deutsch.
+- **Neues Zuhause:** Token Stats liegt jetzt unter `github.com/toolwerk/token-stats`;
+  Downloads und Update-Feed kommen von dort. Wer 0.4.0 oder älter hat, installiert 0.5.0
+  einmal von Hand, danach aktualisiert sich die App wieder selbst.
 - **Für Entwickler:** Debug-Builds haben eine eigene Bundle-ID (`de.mahype.TokenStats.debug`)
   und App Group, damit sie die installierte App und ihre Widgets nicht verdrängen.
-  `make build` signiert ersatzweise auch mit „Developer ID Application“ und warnt deutlich,
-  wenn es nur ad hoc signieren kann. `make core-test` testet den gemeinsamen Kern ohne Xcode.
+  `make core-test` testet den gemeinsamen Kern ohne Xcode.
 
 ## 0.4.0
 
