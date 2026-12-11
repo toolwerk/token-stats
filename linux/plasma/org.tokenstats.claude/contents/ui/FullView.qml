@@ -293,18 +293,26 @@ ColumnLayout {
             readonly property real worst: Math.max(0, Math.max.apply(null, view.acc.limits.map(function (l) { return l.pct })))
             RowLayout {
                 Layout.fillWidth: true
-                // darf zweizeilig werden: schrumpft erst, wenn der Platz nicht reicht, und bricht dann um
+                // darf zweizeilig werden: bekommt zuerst seine volle Breite und bricht erst um, wenn die Zeile nicht reicht
                 Kirigami.Heading {
                     text: view.acc.title
                     level: 3
                     font.bold: true
-                    Layout.fillWidth: true
+                    Layout.preferredWidth: implicitWidth
                     Layout.maximumWidth: implicitWidth
-                    wrapMode: Text.Wrap
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
                     elide: Text.ElideNone
                 }
-                PC3.Label { text: view.acc.plan; opacity: 0.7; font.family: "monospace" }
-                Item { Layout.fillWidth: true }
+                PC3.Label {
+                    text: view.acc.plan
+                    opacity: 0.7
+                    font.family: "monospace"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    wrapMode: Text.WordWrap
+                    elide: Text.ElideNone
+                }
                 PC3.Label {
                     // ohne Stand (Fehlerkonto) kein Abzeichen – sonst stünde dort ein grünes „0 %“
                     visible: view.acc.limits.length > 0
