@@ -21,10 +21,19 @@ ColumnLayout {
     property string currentKind: ""
     property string currentId: ""
     property var chosenByKind: ({})
+    // Stabile Liste der Anbieter-Kennungen: ändert sich nur, wenn ein Anbieter hinzu- oder wegfällt,
+    // damit TabBar die TabButtons bei Daten-Updates (z. B. Toggle) nicht neu erzeugt und der Balken nicht springt.
+    property var providerKinds: []
     readonly property var providers: info && info.providers ? info.providers : []
+    onProvidersChanged: {
+        var kinds = providers.map(function (p) { return p.kind })
+        if (kinds.length !== providerKinds.length || kinds.some(function (k, i) { return k !== providerKinds[i] }))
+            providerKinds = kinds
+    }
     readonly property var provider: providerByKind(currentKind)
                                     || providerByKind(info && info.tightestProvider ? info.tightestProvider : "")
                                     || (providers.length ? providers[0] : null)
+    readonly property int providerIndex: provider ? providerKinds.indexOf(provider.kind) : -1
     readonly property var accounts: provider && provider.accounts ? provider.accounts : []
     readonly property var tightestAcc: accountById(provider && provider.tightest ? provider.tightest : "") || (accounts.length ? accounts[0] : null)
     readonly property var acc: accountById(currentId) || tightestAcc
@@ -99,21 +108,23 @@ ColumnLayout {
     }
     // Anbieter-Leiste: ein Tab je erkanntem Anbieter auf beiden Seiten, der Punkt zeigt das knappste Konto
     PC3.TabBar {
-        visible: view.providers.length > 0
+        visible: view.providerKinds.length > 0
+        currentIndex: view.providerIndex
         Layout.fillWidth: true
         Repeater {
-            model: view.providers
+            model: view.providerKinds
             PC3.TabButton {
                 id: ptab
-                required property var modelData
-                text: modelData.name
-                checked: view.provider !== null && view.provider.kind === modelData.kind
-                onClicked: view.selectProvider(modelData.kind)
+                required property string modelData
+                readonly property var prov: view.providerByKind(modelData)
+                text: prov ? prov.name : modelData
+                checked: view.provider !== null && view.provider.kind === modelData
+                onClicked: view.selectProvider(modelData)
                 contentItem: RowLayout {
                     spacing: Kirigami.Units.smallSpacing
                     Item { Layout.fillWidth: true }
-                    PC3.Label { text: "●"; color: view.dotColor(ptab.modelData) }
-                    PC3.Label { text: ptab.modelData.name }
+                    PC3.Label { text: "●"; color: view.dotColor(ptab.prov) }
+                    PC3.Label { text: ptab.prov ? ptab.prov.name : ptab.modelData }
                     Item { Layout.fillWidth: true }
                 }
             }
