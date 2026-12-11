@@ -2,11 +2,12 @@
     "KPlugin": {
         "Id": "org.tokenstats.claude",
         "Name": "Token Stats",
-        "Description": "Claude Code limits and token usage with API comparison value",
+        "Description": "Limits and token usage for Claude Code, Codex and Antigravity with API comparison value",
+        "Description[de]": "Limits und Token-Verbrauch für Claude Code, Codex und Antigravity mit API-Vergleichswert",
         "Icon": "office-chart-ring",
         "Category": "System Information",
         "License": "MIT",
-        "Version": "0.1",
+        "Version": "0.4.0",
         "Authors": [{ "Name": "iappwebdev" }]
     },
     "KPackageStructure": "Plasma/Applet",
