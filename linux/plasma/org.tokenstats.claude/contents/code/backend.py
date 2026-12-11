@@ -538,19 +538,14 @@ def collect_all():
 
 def main(argv=None):
     """Gibt das JSON-Dokument für das Plasma-Widget auf stdout aus.
-    Mit `--toggle-tray <key>` wird der Taskbar-Schalter eines Limits umgeschaltet."""
+    Mit `--set-tray <key> <0|1>` wird der Taskbar-Schalter direkt in prefs.json gespeichert (ohne Log-Scan)."""
     args = sys.argv[1:] if argv is None else argv
-    if len(args) == 2 and args[0] == "--toggle-tray" and args[1]:
-        key = args[1]
-        data = collect_all()
-        current = True
-        for p in data["providers"]:
-            for a in p["accounts"]:
-                for l in a.get("limits") or []:
-                    if l.get("key") == key:
-                        current = bool(l.get("inTray", True))
-        _providers.toggle_tray_override(HOME, key, current)
-        json.dump(collect_all(), sys.stdout)
+    if len(args) >= 3 and args[0] == "--set-tray" and args[1]:
+        key, val = args[1], args[2] not in ("0", "false", "False", "")
+        prefs = _providers.read_prefs(HOME)
+        prefs["trayOverrides"][key] = val
+        _providers.write_prefs(HOME, prefs)
+        json.dump({"ok": True, "key": key, "inTray": val}, sys.stdout)
         return
     json.dump(collect_all(), sys.stdout)
 

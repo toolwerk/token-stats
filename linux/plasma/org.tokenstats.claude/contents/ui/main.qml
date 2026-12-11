@@ -64,10 +64,40 @@ PlasmoidItem {
         return "'" + String(s).replace(/'/g, "'\\''") + "'"
     }
 
+    property int toggleSeq: 0
+
     function toggleTray(key) {
-        if (!key) return
-        var cmd = "python3 " + shellQuote(backendScript) + " --toggle-tray " + shellQuote(key)
-        toggleSource.disconnectSource(cmd)
+        if (!key || !root.info || !root.info.providers) return
+        // Optimistisch sofort in root.info umschalten -> 0 ms Reaktion im UI und Tray-Ring
+        var next = JSON.parse(JSON.stringify(root.info))
+        var newVal = null
+        for (var p = 0; p < next.providers.length; p++) {
+            var prov = next.providers[p]
+            var bestAccPct = null
+            for (var a = 0; a < prov.accounts.length; a++) {
+                var acc = prov.accounts[a]
+                var accPct = null
+                for (var l = 0; l < acc.limits.length; l++) {
+                    var lim = acc.limits[l]
+                    if (lim.key === key) {
+                        lim.inTray = (lim.inTray === false)
+                        newVal = lim.inTray
+                    }
+                    if (lim.inTray !== false && (accPct === null || lim.pct > accPct))
+                        accPct = lim.pct
+                }
+                acc.pct = accPct
+                if (accPct !== null && (bestAccPct === null || accPct > bestAccPct))
+                    bestAccPct = accPct
+            }
+            prov.pct = bestAccPct
+        }
+        if (newVal === null) return
+        root.info = next
+        // Eindeutiger Befehl je Klick (toggleSeq), damit Plasma DataSource wiederholte Klicks nie verschluckt
+        root.toggleSeq++
+        var cmd = "python3 " + shellQuote(backendScript) + " --set-tray " + shellQuote(key)
+                  + " " + (newVal ? "1" : "0") + " " + root.toggleSeq
         toggleSource.connectSource(cmd)
     }
 
@@ -76,13 +106,6 @@ PlasmoidItem {
         engine: "executable"
         onNewData: function (sourceName, data) {
             toggleSource.disconnectSource(sourceName)
-            if (!data["stdout"]) return
-            try {
-                root.info = JSON.parse(data["stdout"])
-                root.updated = new Date()
-            } catch (e) {
-                console.warn("token stats: bad toggle output", e)
-            }
         }
     }
 

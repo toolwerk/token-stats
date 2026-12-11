@@ -352,9 +352,10 @@ ColumnLayout {
                             visible: !!row.modelData.key
                             icon.name: row.muted ? "view-hidden" : "view-visible"
                             flat: true
-                            implicitWidth: Kirigami.Units.iconSizes.small + 6
-                            implicitHeight: Kirigami.Units.iconSizes.small + 6
-                            opacity: row.muted ? 0.9 : 0.6
+                            display: QQC2.AbstractButton.IconOnly
+                            Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium + 8
+                            Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium + 8
+                            opacity: row.muted ? 0.9 : 0.65
                             PC3.ToolTip.visible: hovered
                             PC3.ToolTip.text: row.muted
                                 ? "Für Taskbar ignoriert – klicken zum Aktivieren"
