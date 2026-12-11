@@ -799,3 +799,72 @@ def tightest_provider_kind(providers):
         if pct is not None and (best_pct is None or pct > best_pct):
             best_kind, best_pct = p["kind"], pct
     return best_kind or (providers[0]["kind"] if providers else None)
+
+
+# ---------- Taskbar-Filter (Regel 3 + Einzel-Umschaltung je Limit) ----------
+
+def prefs_path(home):
+    return os.path.join(home, ".config", "tokenstats", "prefs.json")
+
+
+def read_prefs(home):
+    try:
+        with open(prefs_path(home)) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {"trayOverrides": {}}
+    if not isinstance(data, dict):
+        return {"trayOverrides": {}}
+    overrides = data.get("trayOverrides")
+    return {"trayOverrides": dict(overrides) if isinstance(overrides, dict) else {}}
+
+
+def write_prefs(home, prefs):
+    path = prefs_path(home)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = f"{path}.{os.getpid()}.tmp"
+        with open(tmp, "w") as f:
+            json.dump(prefs, f, indent=2)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def limit_key(account_id, row):
+    return f"{account_id}:{row.get('title') or ''}:{row.get('sub') or ''}"
+
+
+def default_in_tray(kind, row, has_own_3p_provider):
+    """Regel 3: Antigravity-Drittanbieter-Limits (Claude & GPT) zählen standardmäßig nicht für die Taskbar,
+    sobald ein eigenes Claude- oder Codex-Konto vorhanden ist."""
+    if kind == "antigravity" and row.get("title") == "Claude & GPT" and has_own_3p_provider:
+        return False
+    return True
+
+
+def annotate_tray_limits(kind, account_id, limits, has_own_3p_provider, overrides):
+    """Ergänzt jede Limit-Zeile um `key` und `inTray` (Kopie, mutiert Cache nicht)."""
+    out = []
+    for row in limits or []:
+        key = limit_key(account_id, row)
+        if key in overrides:
+            in_tray = bool(overrides[key])
+        else:
+            in_tray = default_in_tray(kind, row, has_own_3p_provider)
+        out.append({**row, "key": key, "inTray": in_tray})
+    return out
+
+
+def tray_worst_pct(limits):
+    """Höchstes Limit unter allen für die Taskbar aktiven Zeilen, sonst None."""
+    return max((l["pct"] for l in (limits or []) if l.get("inTray", True)), default=None)
+
+
+def toggle_tray_override(home, key, current_in_tray):
+    """Kehrt den Taskbar-Zustand eines Limits in prefs.json um und liefert den neuen Zustand."""
+    prefs = read_prefs(home)
+    new_val = not bool(current_in_tray)
+    prefs["trayOverrides"][key] = new_val
+    write_prefs(home, prefs)
+    return new_val

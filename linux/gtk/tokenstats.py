@@ -994,6 +994,10 @@ class Popup(Gtk.Window):
         self.body.pack_start(label(EMPTY_TITLE, "ts-h", wrap=True), False, False, 0)
         self.body.pack_start(parts_box(EMPTY_PARTS), False, False, 0)
 
+    def on_toggle_tray(self, _btn, key, current_in_tray):
+        self.app.toggle_tray_limit(key, current_in_tray)
+        GLib.idle_add(self.render)
+
     def render_limits(self):
         account = self.app.account()
         if account and account["state"] == MISSING_FOLDER:
@@ -1009,7 +1013,9 @@ class Popup(Gtk.Window):
                 self.body.pack_start(label(account["title"], "ts-h", wrap=True), False, False, 0)
             self.body.pack_start(parts_box(text_parts(text)), False, False, 0)
             return
-        worst = max((r["pct"] for r in info["limits"]), default=0)
+        active_limits = [r for r in info["limits"] if r.get("inTray", True)]
+        badge_limits = active_limits or info["limits"]
+        worst = max((r["pct"] for r in badge_limits), default=0)
         h = Gtk.Box(spacing=8)
         h.pack_start(label(account["title"], "ts-h", wrap=True), False, False, 0)   # darf zweizeilig werden
         h.pack_start(label(info["plan"], "ts-dim ts-mono"), False, False, 0)
@@ -1017,11 +1023,23 @@ class Popup(Gtk.Window):
         h.pack_end(pill, False, False, 0)
         self.body.pack_start(h, False, False, 0)
         for r in info["limits"]:
+            muted = r.get("inTray") is False
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            if muted:
+                box.set_opacity(0.55)
             top = Gtk.Box(spacing=8)
             top.pack_start(label(r["title"], "ts-h"), False, False, 0)
             top.pack_start(label(r["sub"], "ts-dim"), False, False, 0)
             top.pack_end(markup(label(f"{r['pct']:.0f} %", "ts-h"), text_color_for(r["pct"])), False, False, 0)
+            if r.get("key"):
+                tb = Gtk.Button(label="○" if muted else "●")
+                tb.get_style_context().add_class("ts-btn")
+                tb.set_tooltip_text(
+                    "Für Taskbar ignoriert – klicken zum Aktivieren" if muted
+                    else "Zählt für die Taskbar – klicken zum Ausblenden"
+                )
+                tb.connect("clicked", self.on_toggle_tray, r["key"], not muted)
+                top.pack_end(tb, False, False, 0)
             box.pack_start(top, False, False, 0)
             left = until(r["reset"]) if r["reset"] else None
             elapsed = None if (left is None or not r.get("window")) else 1 - left / r["window"]
@@ -1283,8 +1301,18 @@ class App:
         p = self.provider()
         return pick_account(p["accounts"], self.current_id) if p else None
 
-    def _build_provider(self, kind, found, limits_fn, usage_fn=None):
-        accounts = [account_view(account, *limits_fn(account), len(found)) for account in found]
+    def _build_provider(self, kind, found, limits_fn, usage_fn=None, has_own_3p=False, overrides=None):
+        overrides = overrides or {}
+        accounts = []
+        for account in found:
+            info, note = limits_fn(account)
+            if info is not None:
+                annotated = _providers.annotate_tray_limits(kind, account["id"], info.get("limits"), has_own_3p, overrides)
+                info = {**info, "limits": annotated}
+            view = account_view(account, info, note, len(found))
+            if info is not None:
+                view["pct"] = _providers.tray_worst_pct(info["limits"])
+            accounts.append(view)
         tightest = pick_account(accounts, None)
         usage, note = {}, ""
         if usage_fn is not None:
@@ -1303,24 +1331,43 @@ class App:
             "note": note,
         }
 
+    def toggle_tray_limit(self, key, current_in_tray):
+        new_val = _providers.toggle_tray_override(HOME, key, current_in_tray)
+        for p in self.providers:
+            for a in p["accounts"]:
+                info = a.get("info")
+                if not info:
+                    continue
+                for r in info["limits"]:
+                    if r.get("key") == key:
+                        r["inTray"] = new_val
+                a["pct"] = _providers.tray_worst_pct(info["limits"])
+            tightest = pick_account(p["accounts"], None)
+            p["pct"] = tightest["pct"] if tightest else None
+        worst = max((r["pct"] for pr in self.providers for a in pr["accounts"] if a["info"]
+                     for r in a["info"]["limits"] if r.get("inTray", True)), default=0)
+        self.tray.set_percent(worst)
+
     def _work(self):
         providers = []
+        overrides = _providers.read_prefs(HOME)["trayOverrides"]
         claude_found = discover_accounts()
-        if claude_found:
-            providers.append(self._build_provider("claude", claude_found, limits_with_cache, collect_usage))
         codex_found = _providers.discover_codex_accounts(HOME)
+        has_own_3p = bool(claude_found or codex_found)
+        if claude_found:
+            providers.append(self._build_provider("claude", claude_found, limits_with_cache, collect_usage, has_own_3p, overrides))
         if codex_found:
             providers.append(self._build_provider(
                 "codex", codex_found,
                 lambda a: _providers.codex_limits_with_cache(a, HOME, read_cache, save_entry),
-                collect_codex_usage,
+                collect_codex_usage, has_own_3p, overrides,
             ))
         ag_found = _providers.discover_antigravity_accounts(HOME)
         if ag_found:
             providers.append(self._build_provider(
                 "antigravity", ag_found,
                 lambda a: _providers.antigravity_limits_with_cache(a, read_cache, save_entry),
-                usage_fn=None,
+                usage_fn=None, has_own_3p=has_own_3p, overrides=overrides,
             ))
         GLib.idle_add(self._apply, providers)
 
@@ -1335,7 +1382,8 @@ class App:
         if not any(a["id"] == self.current_id for a in self.accounts):
             self.current_id = tightest_id(self.accounts)
         self.updated = datetime.now()
-        worst = max((r["pct"] for pr in providers for a in pr["accounts"] if a["info"] for r in a["info"]["limits"]), default=0)
+        worst = max((r["pct"] for pr in providers for a in pr["accounts"] if a["info"]
+                     for r in a["info"]["limits"] if r.get("inTray", True)), default=0)
         self.tray.set_percent(worst)
         if self.popup.get_visible():
             self.popup.render()

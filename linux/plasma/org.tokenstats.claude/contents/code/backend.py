@@ -451,9 +451,19 @@ def limits_with_cache(account):
     return entry.get("info"), entry["error"]
 
 
-def _provider_payload(kind, accounts, limits_fn, usage_fn=None):
+def _provider_payload(kind, accounts, limits_fn, usage_fn=None, has_own_3p=False, overrides=None):
     """Baut einen Anbieter-Eintrag für result["providers"]."""
-    views = [account_view(account, *limits_fn(account), len(accounts)) for account in accounts]
+    overrides = overrides or {}
+    views = []
+    for account in accounts:
+        info, err = limits_fn(account)
+        if info is not None:
+            annotated = _providers.annotate_tray_limits(kind, account["id"], info.get("limits"), has_own_3p, overrides)
+            info = {**info, "limits": annotated}
+        view = account_view(account, info, err, len(accounts))
+        if info is not None:
+            view["pct"] = _providers.tray_worst_pct(info["limits"])
+        views.append(view)
     tightest = tightest_id(views)
     tightest_view = next((v for v in views if v["id"] == tightest), None)
     rendered = []
@@ -490,10 +500,14 @@ def collect_all():
         "providers": [], "tightestProvider": None,
     }
     provider_list = []
+    overrides = _providers.read_prefs(HOME)["trayOverrides"]
 
     claude_accounts = discover_accounts()
+    codex_accounts = _providers.discover_codex_accounts(HOME)
+    has_own_3p = bool(claude_accounts or codex_accounts)
+
     if claude_accounts:
-        p = _provider_payload("claude", claude_accounts, limits_with_cache, collect_usage)
+        p = _provider_payload("claude", claude_accounts, limits_with_cache, collect_usage, has_own_3p, overrides)
         provider_list.append(p)
         result["accounts"] = p["accounts"]
         result["tightest"] = p["tightest"]
@@ -501,12 +515,12 @@ def collect_all():
         result["usage"] = p["usage"]
         result["error"] = p["usageError"]
 
-    codex_accounts = _providers.discover_codex_accounts(HOME)
     if codex_accounts:
         provider_list.append(_provider_payload(
             "codex", codex_accounts,
             lambda a: _providers.codex_limits_with_cache(a, HOME, read_cache, save_entry),
             lambda usable: _providers.collect_codex_usage(usable, price_for, model_name),
+            has_own_3p, overrides,
         ))
 
     ag_accounts = _providers.discover_antigravity_accounts(HOME)
@@ -514,7 +528,7 @@ def collect_all():
         provider_list.append(_provider_payload(
             "antigravity", ag_accounts,
             lambda a: _providers.antigravity_limits_with_cache(a, read_cache, save_entry),
-            usage_fn=None,
+            usage_fn=None, has_own_3p=has_own_3p, overrides=overrides,
         ))
 
     result["providers"] = provider_list
@@ -522,8 +536,22 @@ def collect_all():
     return result
 
 
-def main():
-    """Gibt das JSON-Dokument für das Plasma-Widget auf stdout aus."""
+def main(argv=None):
+    """Gibt das JSON-Dokument für das Plasma-Widget auf stdout aus.
+    Mit `--toggle-tray <key>` wird der Taskbar-Schalter eines Limits umgeschaltet."""
+    args = sys.argv[1:] if argv is None else argv
+    if len(args) == 2 and args[0] == "--toggle-tray" and args[1]:
+        key = args[1]
+        data = collect_all()
+        current = True
+        for p in data["providers"]:
+            for a in p["accounts"]:
+                for l in a.get("limits") or []:
+                    if l.get("key") == key:
+                        current = bool(l.get("inTray", True))
+        _providers.toggle_tray_override(HOME, key, current)
+        json.dump(collect_all(), sys.stdout)
+        return
     json.dump(collect_all(), sys.stdout)
 
 

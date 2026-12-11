@@ -273,6 +273,50 @@ class MultiProviderBackendTest(unittest.TestCase):
         self.assertTrue(result["providers"][1]["hasUsage"])
         self.assertFalse(result["providers"][2]["hasUsage"])
 
+    def test_tray_filter_default_rule_and_toggle(self):
+        home = tempfile.mkdtemp(prefix="tokenstats-tray-")
+        cache_dir = tempfile.mkdtemp(prefix="tokenstats-tray-cache-")
+        self.addCleanup(shutil.rmtree, home, True)
+        self.addCleanup(shutil.rmtree, cache_dir, True)
+
+        os.makedirs(os.path.join(home, ".claude"))
+        os.makedirs(os.path.join(home, ".gemini", "antigravity-cli", "cache"))
+        with open(os.path.join(home, ".gemini", "antigravity-cli", "cache", "default_project_id.txt"), "w") as f:
+            f.write("proj-1\n")
+
+        now = time.time()
+        cache_file = os.path.join(cache_dir, "limits.json")
+        with open(cache_file, "w") as f:
+            json.dump({"accounts": {
+                "claude": {"info": {"plan": "Max", "limits": [{"title": "Woche", "sub": "7 d", "pct": 10, "reset": None, "window": 604800}], "extra": None}, "attemptedAt": now, "retryAt": 0, "error": None},
+                "antigravity": {"info": {"plan": "Google AI Ultra", "limits": [
+                    {"title": "Gemini", "sub": "5 h", "pct": 29, "reset": None, "window": 18000},
+                    {"title": "Claude & GPT", "sub": "Wochenlimit", "pct": 50, "reset": None, "window": 604800},
+                ], "extra": None}, "attemptedAt": now, "retryAt": 0, "error": None},
+            }}, f)
+
+        with mock.patch.object(backend, "HOME", home), \
+             mock.patch.object(backend, "CACHE_DIR", cache_dir), \
+             mock.patch.object(backend, "LIMITS_CACHE", cache_file), \
+             mock.patch("urllib.request.urlopen", _no_request), \
+             mock.patch.dict(os.environ, {"HOME": home, "CLAUDE_CONFIG_DIR": "", "TOKENSTATS_CLAUDE_DIRS": "", "CODEX_HOME": "", "TOKENSTATS_CODEX_DIRS": ""}):
+            res1 = backend.collect_all()
+            ag1 = next(p for p in res1["providers"] if p["kind"] == "antigravity")
+            limits1 = {l["title"]: l for l in ag1["accounts"][0]["limits"]}
+            # Regel 3: Claude & GPT bei Antigravity ist standardmäßig stumm, wenn eigenes Claude-Konto da ist
+            self.assertTrue(limits1["Gemini"]["inTray"])
+            self.assertFalse(limits1["Claude & GPT"]["inTray"])
+            self.assertEqual(ag1["pct"], 29)
+
+            # Umschalten aktiviert Claude & GPT wieder explizit
+            key = limits1["Claude & GPT"]["key"]
+            providers.toggle_tray_override(home, key, False)
+            res2 = backend.collect_all()
+            ag2 = next(p for p in res2["providers"] if p["kind"] == "antigravity")
+            limits2 = {l["title"]: l for l in ag2["accounts"][0]["limits"]}
+            self.assertTrue(limits2["Claude & GPT"]["inTray"])
+            self.assertEqual(ag2["pct"], 50)
+
 
 if __name__ == "__main__":
     unittest.main()

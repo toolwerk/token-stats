@@ -11,6 +11,7 @@ ColumnLayout {
     property var updated: null
     property bool expanded: false
     signal refreshRequested()
+    signal toggleTrayRequested(string key)
 
     property string page: "limits"
     property int rangeDays: 7
@@ -290,7 +291,9 @@ ColumnLayout {
         id: limitsPage
         ColumnLayout {
             spacing: Kirigami.Units.largeSpacing * 1.5
-            readonly property real worst: Math.max(0, Math.max.apply(null, view.acc.limits.map(function (l) { return l.pct })))
+            readonly property var activeLimits: view.acc.limits.filter(function (l) { return l.inTray !== false })
+            readonly property var badgeLimits: activeLimits.length > 0 ? activeLimits : view.acc.limits
+            readonly property real worst: Math.max(0, Math.max.apply(null, badgeLimits.map(function (l) { return l.pct })))
             RowLayout {
                 Layout.fillWidth: true
                 // darf zweizeilig werden: bekommt zuerst seine volle Breite und bricht erst um, wenn die Zeile nicht reicht
@@ -336,13 +339,28 @@ ColumnLayout {
                     id: row
                     required property var modelData
                     readonly property var st: { view.now; return U.limitState(modelData) }
+                    readonly property bool muted: modelData.inTray === false
                     Layout.fillWidth: true
                     spacing: 4
+                    opacity: muted ? 0.55 : 1.0
                     RowLayout {
                         Layout.fillWidth: true
                         Kirigami.Heading { text: row.modelData.title; level: 4 }
                         PC3.Label { text: row.modelData.sub; opacity: 0.7 }
                         Item { Layout.fillWidth: true }
+                        PC3.ToolButton {
+                            visible: !!row.modelData.key
+                            icon.name: row.muted ? "view-hidden" : "view-visible"
+                            flat: true
+                            implicitWidth: Kirigami.Units.iconSizes.small + 6
+                            implicitHeight: Kirigami.Units.iconSizes.small + 6
+                            opacity: row.muted ? 0.9 : 0.6
+                            PC3.ToolTip.visible: hovered
+                            PC3.ToolTip.text: row.muted
+                                ? "Für Taskbar ignoriert – klicken zum Aktivieren"
+                                : "Zählt für die Taskbar – klicken zum Ausblenden"
+                            onClicked: view.toggleTrayRequested(row.modelData.key)
+                        }
                         Kirigami.Heading { text: Math.round(row.modelData.pct) + " %"; level: 4; color: view.textTint(row.modelData.pct) }
                     }
                     Meter {
