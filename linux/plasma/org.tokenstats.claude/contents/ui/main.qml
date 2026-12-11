@@ -9,10 +9,16 @@ PlasmoidItem {
 
     property var info: null
     property var updated: null
-    // knappstes Limit über alle Konten
+    // knappstes Limit über alle Anbieter und Konten
     readonly property var worstAccount: {
         var best = null, pct = -1
-        var list = info && info.accounts ? info.accounts : []
+        var list = []
+        if (info && info.providers && info.providers.length) {
+            for (var p = 0; p < info.providers.length; p++)
+                list = list.concat(info.providers[p].accounts || [])
+        } else if (info && info.accounts) {
+            list = info.accounts
+        }
         for (var i = 0; i < list.length; i++)
             for (var j = 0; j < list[i].limits.length; j++)
                 if (list[i].limits[j].pct > pct) { pct = list[i].limits[j].pct; best = list[i] }
@@ -24,7 +30,7 @@ PlasmoidItem {
 
     Plasmoid.status: PlasmaCore.Types.ActiveStatus
     toolTipMainText: "Token Stats"
-    toolTipSubText: info ? (worstAccount ? worstAccount.title : "Claude") + " " + Math.round(worst) + " %" : "lädt …"
+    toolTipSubText: info ? (worstAccount ? worstAccount.title : (info.providers && info.providers.length ? info.providers[0].name : "Token Stats")) + " " + Math.round(worst) + " %" : "lädt …"
 
     compactRepresentation: TrayIcon {
         pct: root.worst

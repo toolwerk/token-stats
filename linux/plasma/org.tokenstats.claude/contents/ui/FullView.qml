@@ -15,17 +15,26 @@ ColumnLayout {
     property string page: "limits"
     property int rangeDays: 7
     property int now: 0   // bumped by a timer so "resets in" and pace texts stay current
-    // gewähltes Konto auf „Limits“ (ID); leer oder verschwunden = das knappste. „Verbrauch“ gilt je Anbieter,
-    // die Protokolle nennen kein Konto
+    // gewählter Anbieter (kind) und gewähltes Konto (ID); leer oder verschwunden = jeweils das knappste.
+    // „Verbrauch“ gilt je Anbieter, die Protokolle nennen kein Konto.
+    property string currentKind: ""
     property string currentId: ""
-    readonly property var accounts: info && info.accounts ? info.accounts : []
-    readonly property var tightestAcc: accountById(info && info.tightest ? info.tightest : "") || (accounts.length ? accounts[0] : null)
+    property var chosenByKind: ({})
+    readonly property var providers: info && info.providers ? info.providers : []
+    readonly property var provider: providerByKind(currentKind)
+                                    || providerByKind(info && info.tightestProvider ? info.tightestProvider : "")
+                                    || (providers.length ? providers[0] : null)
+    readonly property var accounts: provider && provider.accounts ? provider.accounts : []
+    readonly property var tightestAcc: accountById(provider && provider.tightest ? provider.tightest : "") || (accounts.length ? accounts[0] : null)
     readonly property var acc: accountById(currentId) || tightestAcc
     // Konten, deren Protokolle zählen (ohne fehlende Ordner)
-    readonly property int usageAccounts: info && info.usageAccounts !== undefined ? info.usageAccounts : accounts.length
+    readonly property int usageAccounts: provider && provider.usageAccounts !== undefined ? provider.usageAccounts : accounts.length
 
-    // beim Öffnen ist das knappste Konto gewählt
-    onExpandedChanged: if (expanded) currentId = info && info.tightest ? info.tightest : ""
+    // beim Öffnen sind knappster Anbieter und dessen knappstes Konto gewählt
+    onExpandedChanged: if (expanded) {
+        currentKind = info && info.tightestProvider ? info.tightestProvider : ""
+        currentId = ""
+    }
 
     spacing: 0
     Layout.preferredWidth: Kirigami.Units.gridUnit * 24
@@ -49,10 +58,27 @@ ColumnLayout {
         return pct >= 100 ? Kirigami.Theme.negativeTextColor
              : pct >= 80 ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.positiveTextColor
     }
+    function providerByKind(kind) {
+        for (var i = 0; i < providers.length; i++)
+            if (providers[i].kind === kind) return providers[i]
+        return null
+    }
     function accountById(id) {
         for (var i = 0; i < accounts.length; i++)
             if (accounts[i].id === id) return accounts[i]
         return null
+    }
+    function selectProvider(kind) {
+        currentKind = kind
+        currentId = chosenByKind[kind] || ""
+    }
+    function selectAccount(id) {
+        currentId = id
+        if (provider) {
+            var next = Object.assign({}, chosenByKind)
+            next[provider.kind] = id
+            chosenByKind = next
+        }
     }
     // Zustandspunkt: Farbe des knappsten Limits, grau ohne Stand und bei Fehlerkonten
     function dotColor(a) {
@@ -70,18 +96,25 @@ ColumnLayout {
             PC3.Button { text: "Verbrauch"; checkable: true; checked: view.page === "usage"; autoExclusive: true; onClicked: view.page = "usage" }
         }
     }
-    // Anbieter-Leiste: ein fester Eintrag „Claude“ auf beiden Seiten, der Punkt zeigt das knappste Konto
+    // Anbieter-Leiste: ein Tab je erkanntem Anbieter auf beiden Seiten, der Punkt zeigt das knappste Konto
     PC3.TabBar {
+        visible: view.providers.length > 0
         Layout.fillWidth: true
-        PC3.TabButton {
-            text: "Claude"
-            checked: true
-            contentItem: RowLayout {
-                spacing: Kirigami.Units.smallSpacing
-                Item { Layout.fillWidth: true }
-                PC3.Label { text: "●"; color: view.dotColor(view.tightestAcc) }
-                PC3.Label { text: "Claude" }
-                Item { Layout.fillWidth: true }
+        Repeater {
+            model: view.providers
+            PC3.TabButton {
+                id: ptab
+                required property var modelData
+                text: modelData.name
+                checked: view.provider !== null && view.provider.kind === modelData.kind
+                onClicked: view.selectProvider(modelData.kind)
+                contentItem: RowLayout {
+                    spacing: Kirigami.Units.smallSpacing
+                    Item { Layout.fillWidth: true }
+                    PC3.Label { text: "●"; color: view.dotColor(ptab.modelData) }
+                    PC3.Label { text: ptab.modelData.name }
+                    Item { Layout.fillWidth: true }
+                }
             }
         }
     }
@@ -116,7 +149,7 @@ ColumnLayout {
                 bottomPadding: Kirigami.Units.smallSpacing
                 leftPadding: Kirigami.Units.largeSpacing
                 rightPadding: Kirigami.Units.largeSpacing
-                onClicked: view.currentId = modelData.id
+                onClicked: view.selectAccount(modelData.id)
                 background: Rectangle {
                     radius: Kirigami.Units.smallSpacing * 2
                     readonly property color hl: Kirigami.Theme.highlightColor
@@ -164,8 +197,9 @@ ColumnLayout {
                 Layout.fillWidth: true
                 Layout.margins: Kirigami.Units.largeSpacing
                 sourceComponent: !view.info ? loading
-                               : view.accounts.length === 0 ? emptyPage
-                               : view.page !== "limits" ? usagePage
+                               : view.providers.length === 0 ? emptyPage
+                               : view.page !== "limits" ? (view.provider && !view.provider.hasUsage ? noUsagePage : usagePage)
+                               : !view.acc ? emptyPage
                                : view.acc.state === "missingFolder" ? missingPage : limitsPage
             }
         }
@@ -184,8 +218,10 @@ ColumnLayout {
                 var stand = view.updated ? "Stand " + Qt.formatTime(view.updated, "hh:mm") : "lädt …"
                 // ohne Stand steht der Hinweis schon im Inhalt (limitsPage), unten nicht noch einmal
                 var withValues = view.acc && view.acc.limits && view.acc.limits.length > 0
+                var usageErr = view.provider && view.provider.usageError ? view.provider.usageError
+                             : (view.info && view.info.error ? view.info.error : null)
                 var warning = view.page === "limits" ? (withValues && view.acc.errorParts ? view.acc.errorParts : [])
-                            : (view.info && view.info.error ? [{ kind: "text", text: view.info.error }] : [])
+                            : (usageErr ? [{ kind: "text", text: usageErr }] : [])
                 if (!warning.length) return [{ kind: "text", text: stand }]
                 var prefix = stand + "  ·  ⚠"
                 if (warning[0].kind === "text") {
@@ -341,13 +377,32 @@ ColumnLayout {
     }
 
     Component {
+        id: noUsagePage
+        ColumnLayout {
+            spacing: Kirigami.Units.largeSpacing
+            Kirigami.Heading {
+                text: view.provider ? view.provider.name : ""
+                level: 3
+                font.bold: true
+                Layout.fillWidth: true
+            }
+            PC3.Label {
+                text: "Für diesen Anbieter gibt es noch keine Verbrauchsauswertung."
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                opacity: 0.7
+            }
+        }
+    }
+
+    Component {
         id: usagePage
         ColumnLayout {
             id: usage
             spacing: Kirigami.Units.largeSpacing
-            readonly property var agg: U.aggregate(view.info.usage, view.rangeDays)
+            readonly property var agg: U.aggregate(view.provider && view.provider.usage ? view.provider.usage : [], view.rangeDays)
             RowLayout {
-                Kirigami.Heading { text: "Claude"; level: 3; font.bold: true }
+                Kirigami.Heading { text: view.provider ? view.provider.name : "Claude"; level: 3; font.bold: true }
                 PC3.Label {
                     text: view.usageAccounts > 1 ? view.usageAccounts + " Konten" : (view.acc ? view.acc.plan : "")
                     opacity: 0.7; font.family: "monospace"
