@@ -615,6 +615,55 @@ def _post_json(url, body, headers):
         return json.load(resp)
 
 
+def parse_antigravity_gemini_quota(data):
+    """Ergänzt das Gemini-5-h-Limit aus retrieveUserQuota, wenn retrieveUserQuotaSummary Gemini weglässt."""
+    buckets = data.get("buckets") if isinstance(data, dict) else None
+    if not isinstance(buckets, list):
+        return None
+    best = None
+    for bucket in buckets:
+        if not isinstance(bucket, dict):
+            continue
+        model_id = str(bucket.get("modelId") or "").lower()
+        if not model_id.startswith("gemini-"):
+            continue
+        rem = bucket.get("remainingFraction")
+        rem_f = float(rem) if rem is not None else 0.0
+        if best is None or rem_f < best[0]:
+            best = (rem_f, bucket.get("resetTime"))
+    if best is None:
+        return None
+    pct = max(0.0, min(100.0, (1.0 - best[0]) * 100.0))
+    return {
+        "title": "Gemini",
+        "sub": "5 h",
+        "pct": pct,
+        "reset": normalize_iso(best[1]),
+        "window": 5 * 3600,
+    }
+
+
+def _fill_missing_3p_reset(limits, quota_data):
+    """Füllt eine fehlende Reset-Zeit am 5-h-Fenster von Claude & GPT aus retrieveUserQuota auf."""
+    buckets = quota_data.get("buckets") if isinstance(quota_data, dict) else None
+    if not isinstance(buckets, list):
+        return
+    reset_3p = None
+    for bucket in buckets:
+        if not isinstance(bucket, dict):
+            continue
+        model_id = str(bucket.get("modelId") or "").lower()
+        if model_id.startswith(("claude-", "gpt-")) and bucket.get("resetTime"):
+            reset_3p = normalize_iso(bucket.get("resetTime"))
+            if reset_3p:
+                break
+    if not reset_3p:
+        return
+    for row in limits:
+        if row.get("title") == "Claude & GPT" and row.get("sub") == "5 h" and not row.get("reset"):
+            row["reset"] = reset_3p
+
+
 def fetch_antigravity_limits(creds, project_id):
     headers = {
         "Authorization": f"Bearer {creds['access_token']}",
@@ -626,6 +675,21 @@ def fetch_antigravity_limits(creds, project_id):
         headers,
     )
     info = parse_antigravity_summary(summary)
+    # Bei Google AI Ultra lässt retrieveUserQuotaSummary die Gemini-Gruppe weg;
+    # retrieveUserQuota liefert die 5-h-Kontingente der Gemini-Modelle trotzdem.
+    if not any(row.get("title") == "Gemini" for row in info["limits"]):
+        try:
+            quota = _post_json(
+                ANTIGRAVITY_ENDPOINT.format(method="retrieveUserQuota"),
+                {"project": project_id},
+                headers,
+            )
+            gemini_row = parse_antigravity_gemini_quota(quota)
+            if gemini_row is not None:
+                info["limits"].insert(0, gemini_row)
+            _fill_missing_3p_reset(info["limits"], quota)
+        except Exception:
+            pass
     try:
         tier = _post_json(
             ANTIGRAVITY_ENDPOINT.format(method="loadCodeAssist"),

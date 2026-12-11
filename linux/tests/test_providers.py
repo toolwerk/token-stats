@@ -196,6 +196,25 @@ class AntigravityTest(unittest.TestCase):
         self.assertEqual(providers.parse_antigravity_plan({"paidTier": {"name": "Google AI Plus"}}), "Google AI Plus")
         self.assertEqual(providers.parse_antigravity_plan({"currentTier": {"id": "free-tier"}}), "Kostenlos")
 
+    def test_parse_gemini_quota_supplement(self):
+        quota = {
+            "buckets": [
+                {"modelId": "claude-opus-5-5-high", "remainingFraction": 1, "resetTime": "2026-12-12T02:08:18Z"},
+                {"modelId": "gemini-3-flash", "remainingFraction": 0.74, "resetTime": "2026-12-11T22:35:39Z"},
+                {"modelId": "gemini-4-hydrogen-sonar", "remainingFraction": 0.6, "resetTime": "2026-12-11T22:35:39Z"},
+            ]
+        }
+        row = providers.parse_antigravity_gemini_quota(quota)
+        self.assertEqual(row["title"], "Gemini")
+        self.assertEqual(row["sub"], "5 h")
+        self.assertAlmostEqual(row["pct"], 40.0)
+        self.assertEqual(row["reset"], "2026-12-11T22:35:39.000Z")
+        self.assertEqual(row["window"], 5 * 3600)
+
+        limits = [{"title": "Claude & GPT", "sub": "5 h", "pct": 0.0, "reset": None, "window": 5 * 3600}]
+        providers._fill_missing_3p_reset(limits, quota)
+        self.assertEqual(limits[0]["reset"], "2026-12-12T02:08:18.000Z")
+
     def test_expired_token_returns_waiting_hint_without_request(self):
         home = tempfile.mkdtemp(prefix="tokenstats-ag-")
         self.addCleanup(shutil.rmtree, home, True)
