@@ -602,7 +602,8 @@ struct LimitWindow {
   kleinen SQLite-Datei gehalten — nicht bei jedem Öffnen neu geparst.
 - Zugangsdaten werden **nur gelesen**, nie kopiert, nie ins App-Verzeichnis gespiegelt.
   Es werden ausschließlich die Anbieter-Endpunkte kontaktiert – plus der Update-Feed.
-- **Updates über Sparkle:** einmal täglich `https://mahype.github.io/token-stats/appcast.xml`,
+- **Updates über Sparkle:** einmal täglich `https://toolwerk.github.io/token-stats/appcast.xml`
+  (seit 0.5.0; bis 0.4.0 `mahype.github.io/token-stats/appcast.xml`, das alte Repo ist archiviert),
   ohne Systemprofil (`SUEnableSystemProfiling` aus); das DMG kommt von GitHub-Releases und
   ist mit Ed25519 signiert, installiert wird beim Beenden. Einzige Verbindung außer den
   Anbieter-Endpunkten, darum abschaltbar. Debug-Builds prüfen nicht, sonst ersetzte
