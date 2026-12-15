@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import time
 import urllib.error
@@ -563,6 +564,11 @@ def _ag_window_info(window):
 
 
 def parse_antigravity_summary(data):
+    """Parst sowohl `retrieveUserQuotaSummary` (camelCase) als auch `agy usage --json` (snake_case)."""
+    if isinstance(data, dict) and isinstance(data.get("command"), dict):
+        cmd_data = data["command"].get("data")
+        if isinstance(cmd_data, dict):
+            data = cmd_data
     groups = data.get("groups") if isinstance(data, dict) else None
     if not isinstance(groups, list):
         raise ValueError("badResponse")
@@ -570,23 +576,59 @@ def parse_antigravity_summary(data):
     for group in groups:
         if not isinstance(group, dict):
             continue
-        title = _ag_group_name(group.get("displayName"))
+        title = _ag_group_name(group.get("displayName") or group.get("name"))
         for bucket in group.get("buckets") or []:
             if not isinstance(bucket, dict):
                 continue
             sub, length = _ag_window_info(bucket.get("window"))
             rem = bucket.get("remainingFraction")
+            if rem is None:
+                rem = bucket.get("remaining_fraction")
             pct = (1.0 - (float(rem) if rem is not None else 0.0)) * 100.0
+            reset_raw = bucket.get("resetTime") or bucket.get("reset_time")
             rows.append({
                 "title": title,
                 "sub": sub,
                 "pct": max(0.0, min(100.0, pct)),
-                "reset": normalize_iso(bucket.get("resetTime")),
+                "reset": normalize_iso(reset_raw),
                 "window": length,
             })
     if not rows:
         raise ValueError("badResponse")
     return {"plan": "", "limits": rows, "extra": None}
+
+
+def find_agy_binary(home=None):
+    exe = shutil.which("agy")
+    if exe:
+        return exe
+    if home:
+        candidate = os.path.join(home, ".local", "bin", "agy")
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
+def fetch_antigravity_via_cli(home=None):
+    """Ruft `agy usage --json` auf — liefert Gemini (Woche + 5 h) UND Claude & GPT (Woche + 5 h)."""
+    exe = find_agy_binary(home)
+    if not exe:
+        return None
+    clean_env = {
+        k: v for k, v in os.environ.items()
+        if k != "GEMINI_HOME" and not k.startswith(("ANTIGRAVITY_", "AGY_"))
+    }
+    if home:
+        clean_env["HOME"] = home
+    proc = subprocess.run(
+        [exe, "usage", "--json"],
+        capture_output=True, text=True, timeout=20, env=clean_env,
+    )
+    out = (proc.stdout or "").strip()
+    if proc.returncode != 0 or not out:
+        return None
+    data = json.loads(out)
+    return parse_antigravity_summary(data)
 
 
 def parse_antigravity_plan(data):
@@ -751,8 +793,13 @@ def codex_limits_with_cache(account, home, read_cache_fn, save_entry_fn, fetch_f
 def antigravity_limits_with_cache(
     account, read_cache_fn, save_entry_fn,
     secret_fn=read_secret_service, fetch_fn=fetch_antigravity_limits,
+    cli_fn=fetch_antigravity_via_cli,
 ):
-    """-> (Stand, Fehlertext) für Antigravity mit 300-s-Intervall und 1-h-Token-Prüfung."""
+    """-> (Stand, Fehlertext) für Antigravity mit 300-s-Intervall.
+
+    Primär über `agy usage --json` (liefert Gemini Wochen- + 5-h-Limit und Claude & GPT vollständig),
+    sonst Fallback auf OAuth-Token aus dem Schlüsselbund + `retrieveUserQuotaSummary` / `retrieveUserQuota`.
+    """
     now = time.time()
     entry = read_cache_fn()["accounts"].get(account["id"]) or {}
     info = entry.get("info")
@@ -761,6 +808,33 @@ def antigravity_limits_with_cache(
         return info, f"Abfrage pausiert (Rate-Limit) · wieder ab {hhmm(retry_at)}"
     if now - entry.get("attemptedAt", 0) < MIN_INTERVAL_S:
         return info, entry.get("error")
+
+    home = os.path.dirname(os.path.dirname(account["dir"]))
+    cli_info = None
+    if cli_fn is not None:
+        try:
+            cli_info = cli_fn(home)
+        except Exception:
+            cli_info = None
+
+    if cli_info is not None:
+        # Plan aus vorhandenem Cache behalten oder optional über loadCodeAssist nachladen
+        plan = (info or {}).get("plan") or ""
+        creds = parse_antigravity_credentials(secret_fn("gemini", "antigravity"))
+        if creds and (creds["expires_at"] is None or creds["expires_at"].timestamp() >= now):
+            try:
+                tier = _post_json(
+                    ANTIGRAVITY_ENDPOINT.format(method="loadCodeAssist"),
+                    {"metadata": {"ideType": "ANTIGRAVITY"}},
+                    {"Authorization": f"Bearer {creds['access_token']}", "User-Agent": ANTIGRAVITY_USER_AGENT},
+                )
+                plan = parse_antigravity_plan(tier) or plan
+            except Exception:
+                pass
+        cli_info["plan"] = plan
+        entry.update({"attemptedAt": now, "retryAt": 0, "error": None, "info": cli_info})
+        save_entry_fn(account, entry)
+        return entry.get("info"), None
 
     creds = parse_antigravity_credentials(secret_fn("gemini", "antigravity"))
     project_id = read_antigravity_project_id(account["dir"])

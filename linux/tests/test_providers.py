@@ -230,10 +230,43 @@ class AntigravityTest(unittest.TestCase):
         cache = {"accounts": {}}
         info, err = providers.antigravity_limits_with_cache(
             account, lambda: cache, lambda a, e: cache["accounts"].__setitem__(a["id"], e),
-            secret_fn=lambda _s, _u: expired_secret, fetch_fn=_no_request,
+            secret_fn=lambda _s, _u: expired_secret, fetch_fn=_no_request, cli_fn=lambda _h: None,
         )
         self.assertIsNone(info)
         self.assertEqual(err, providers.ANTIGRAVITY_WAITING_HINT)
+
+    def test_parse_agy_usage_json(self):
+        raw = {
+            "status": "SUCCESS",
+            "command": {
+                "name": "usage",
+                "data": {
+                    "groups": [
+                        {
+                            "name": "Gemini Models",
+                            "buckets": [
+                                {"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.51, "reset_time": "2026-12-18T11:04:06Z"},
+                                {"id": "gemini-5h", "window": "5h", "remaining_fraction": 0.99, "reset_time": "2026-12-15T17:54:39Z"},
+                            ],
+                        },
+                        {
+                            "name": "Claude and GPT models",
+                            "buckets": [
+                                {"id": "3p-weekly", "window": "weekly", "remaining_fraction": 0.5, "reset_time": "2026-12-18T11:17:05Z"},
+                                {"id": "3p-5h", "window": "5h", "remaining_fraction": 1},
+                            ],
+                        },
+                    ]
+                },
+            },
+        }
+        info = providers.parse_antigravity_summary(raw)
+        self.assertEqual([(l["title"], l["sub"], round(l["pct"])) for l in info["limits"]], [
+            ("Gemini", "Wochenlimit", 49),
+            ("Gemini", "5 h", 1),
+            ("Claude & GPT", "Wochenlimit", 50),
+            ("Claude & GPT", "5 h", 0),
+        ])
 
 
 class MultiProviderBackendTest(unittest.TestCase):
