@@ -8,8 +8,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-REPO=mahype/token-stats
-FEED=https://mahype.github.io/token-stats/appcast.xml
+REPO=toolwerk/token-stats
+FEED=https://toolwerk.github.io/token-stats/appcast.xml
 SIGN_UPDATE=build/SourcePackages/artifacts/sparkle/Sparkle/bin/sign_update
 
 version="$(sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml)"
@@ -45,7 +45,8 @@ $notes
 ## Installation
 
 \`$(basename "$dmg")\` unten herunterladen, öffnen, **Token Stats** auf **Programme** ziehen und starten.
-Bestehende Installationen ab 0.2.0 aktualisieren sich selbst.
+Installationen ab 0.5.0 aktualisieren sich selbst. Ältere Versionen (bis 0.4.0) fragen den
+Update-Feed des alten Repos ab und müssen einmal von Hand ersetzt werden.
 
 macOS 14 oder neuer, Universal (Apple Silicon und Intel).
 

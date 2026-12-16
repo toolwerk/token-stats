@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Linux tray port of mahype/token-stats (MIT), Claude Code only.
+"""Linux tray port of toolwerk/token-stats (MIT), Claude Code only.
 
 Limits come from api.anthropic.com/api/oauth/usage, token counts from ~/.claude/projects/**/*.jsonl,
 prices from Sources/TokenStats/Resources/pricing.json of this repo (list prices = API comparison value).
