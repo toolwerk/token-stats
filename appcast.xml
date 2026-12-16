@@ -5,6 +5,28 @@
     <link>https://mahype.github.io/token-stats/appcast.xml</link>
     <language>de</language>
     <item>
+      <title>Version 0.5.0</title>
+      <pubDate>Wed, 16 Dec 2026 12:11:51 GMT</pubDate>
+      <sparkle:version>0.5.0</sparkle:version>
+      <sparkle:shortVersionString>0.5.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <description>&lt;ul&gt;
+&lt;li&gt;&lt;strong&gt;Mehrere Konten je Anbieter:&lt;/strong&gt; Wer zwei Claude- oder Codex-Abos hat (etwa privat und Firma), sieht jetzt beide. Token Stats findet Ordner wie &lt;code&gt;~/.claude-2&lt;/code&gt; selbst, weitere fügst du in den Einstellungen unter „Konten“ hinzu. Limits gelten je Konto, der Verbrauch wird je Anbieter zusammengerechnet.&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;Popover:&lt;/strong&gt; Die Anbieter-Tabs bleiben, wie sie waren. Hat ein Anbieter mehrere Konten, wählst du das Konto auf „Limits“ in einer Leiste darunter. Sie bricht bei vielen Konten um und kürzt keine Namen. Ein Konto, dessen Ordner fehlt oder das nicht angemeldet ist, bleibt grau mit „!“ sichtbar und sagt, was zu tun ist. Befehle in Hinweisen stehen in einer eigenen Zeile und lassen sich per Rechtsklick kopieren.&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;Einstellungen „Konten“:&lt;/strong&gt; Konten stehen in Gruppen je Anbieter, mit Herkunft, E-Mail und Ordner. Die Bezeichnung änderst du über den Stift, höchstens 24 Zeichen. Fehlt ein von Hand hinzugefügter Ordner oder gehört er zum selben Konto wie ein anderer, sagt die Zeile das, und du kannst ihn entfernen.&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;Widget „Limits“ mit Kontoauswahl:&lt;/strong&gt; Die Auswahl nennt jedes Konto beim Namen, dazu „Claude – knappstes Konto“. Ein bestehendes Widget auf „Claude“ zeigt weiter das Standardkonto. Große Widgets zeigen bei vielen Konten eine Zeile je Konto mit dem knappsten Limit; was nicht mehr passt, fasst eine Zeile zusammen („+7 weitere Konten · höchstens 26 %“).&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;Widgets repariert:&lt;/strong&gt; Pace-Marke und „Reset in …“ rücken alle 15 Minuten weiter, ein abgelaufenes Limit steht zur Reset-Zeit auf 0 %, und „Heute“ springt um Mitternacht auf den neuen Tag, auch wenn die App gerade nichts Neues meldet. Die App lädt die Widgets nur noch neu, wenn sich wirklich etwas geändert hat. Das schont das Kontingent, das macOS fürs Neuladen von Widgets vergibt; ist es aufgebraucht, bleiben Widgets stehen.&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;Widgets einheitlich gestaltet:&lt;/strong&gt; Alle Widgets nutzen dieselben Schriftgrößen und festen Abstände; Text wird nicht mehr verkleinert und nie mit „…“ abgeschnitten. Passt nicht alles, wählt das Widget eine knappere Darstellung. Das große Limits-Widget läuft nicht mehr über und zeigt auch Konten mit Fehler. Das kleine Limits-Widget zeigt die zwei knappsten Limits. Balken sind wieder 6 pt hoch, Kurzbalken 4 pt.&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;Neu: extragroße Widgets auf dem Mac&lt;/strong&gt; (nur Schreibtisch): Limits aller Konten in zwei Spalten, Verbrauch mit breitem Tagesdiagramm und Modellen in zwei Spalten.&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;Windows:&lt;/strong&gt; Mehrere Konten wie auf dem Mac (&lt;code&gt;%USERPROFILE%\.claude-*&lt;/code&gt;, Abschnitt „Konten“, Kontoleiste im Popup), Befehle in Hinweisen als eigene Zeile, bessere Kontraste.&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;Linux:&lt;/strong&gt; Die Tray- und Plasma-Widgets zeigen ein Konto je Tab (&lt;code&gt;~/.claude-*&lt;/code&gt;, &lt;code&gt;CLAUDE_CONFIG_DIR&lt;/code&gt;, &lt;code&gt;TOKENSTATS_CLAUDE_DIRS&lt;/code&gt;) und Fehler als ganzen Satz, mit Zahlen und Wochentagen auf Deutsch.&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;Linux: Codex und Antigravity:&lt;/strong&gt; Neben Claude zeigen die Widgets jetzt auch Codex (mehrere Konten: &lt;code&gt;~/.codex-*&lt;/code&gt;, &lt;code&gt;CODEX_HOME&lt;/code&gt;, &lt;code&gt;TOKENSTATS_CODEX_DIRS&lt;/code&gt;) und die Antigravity-CLI &lt;code&gt;agy&lt;/code&gt; mit Gemini-Limits für 5 Stunden und die Woche. Welche Limits in der Taskleiste stehen, stellst du je Limit ein.&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;Neues Zuhause:&lt;/strong&gt; Token Stats liegt jetzt unter &lt;code&gt;github.com/toolwerk/token-stats&lt;/code&gt;; Downloads und Update-Feed kommen von dort. Wer 0.4.0 oder älter hat, installiert 0.5.0 einmal von Hand, danach aktualisiert sich die App wieder selbst.&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;Für Entwickler:&lt;/strong&gt; Debug-Builds haben eine eigene Bundle-ID (&lt;code&gt;de.mahype.TokenStats.debug&lt;/code&gt;) und App Group, damit sie die installierte App und ihre Widgets nicht verdrängen. &lt;code&gt;make core-test&lt;/code&gt; testet den gemeinsamen Kern ohne Xcode.&lt;/li&gt;
+&lt;/ul&gt;</description>
+      <enclosure url="https://github.com/toolwerk/token-stats/releases/download/v0.5.0/Token-Stats-0.5.0.dmg" length="5175151" type="application/octet-stream" sparkle:edSignature="FGVDx1lNVhvxYExU6Ae2pEzSi0yIHmqlV+RAsNQolvl4nP2ZYqMT+FEy2juMRYJO+uGjC6Z4riMMuyBUGPgLAQ==" />
+    </item>
+    <item>
       <title>Version 0.4.0</title>
       <pubDate>Sat, 07 Nov 2026 20:49:57 GMT</pubDate>
       <sparkle:version>0.4.0</sparkle:version>
