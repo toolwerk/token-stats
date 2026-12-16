@@ -40,6 +40,10 @@ das GitHub-Release und für den Update-Dialog in der App.
 - **Linux:** Die Tray- und Plasma-Widgets zeigen ein Konto je Tab (`~/.claude-*`,
   `CLAUDE_CONFIG_DIR`, `TOKENSTATS_CLAUDE_DIRS`) und Fehler als ganzen Satz, mit Zahlen und
   Wochentagen auf Deutsch.
+- **Linux: Codex und Antigravity:** Neben Claude zeigen die Widgets jetzt auch Codex (mehrere
+  Konten: `~/.codex-*`, `CODEX_HOME`, `TOKENSTATS_CODEX_DIRS`) und die Antigravity-CLI `agy`
+  mit Gemini-Limits für 5 Stunden und die Woche. Welche Limits in der Taskleiste stehen,
+  stellst du je Limit ein.
 - **Neues Zuhause:** Token Stats liegt jetzt unter `github.com/toolwerk/token-stats`;
   Downloads und Update-Feed kommen von dort. Wer 0.4.0 oder älter hat, installiert 0.5.0
   einmal von Hand, danach aktualisiert sich die App wieder selbst.
