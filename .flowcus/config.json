@@ -3,5 +3,45 @@
   "projekt": {
     "owner": "toolwerk",
     "nummer": 11
+  },
+  "review": {
+    "regeln": [
+      {
+        "muster": [
+          ".github/workflows/**"
+        ],
+        "linsen": [
+          "security",
+          "wartbarkeit",
+          "tests"
+        ]
+      },
+      {
+        "muster": [
+          "Scripts/**"
+        ],
+        "linsen": [
+          "security",
+          "wartbarkeit",
+          "tests"
+        ]
+      },
+      {
+        "muster": [
+          "Packages/TokenStatsCore/Tests/**",
+          "Tests/**",
+          "linux/tests/**"
+        ],
+        "linsen": [
+          "tests"
+        ]
+      },
+      {
+        "muster": [
+          "Sources/TokenStats/Resources/**"
+        ],
+        "linsen": []
+      }
+    ]
   }
 }

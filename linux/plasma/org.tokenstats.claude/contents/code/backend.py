@@ -16,6 +16,9 @@ from datetime import datetime, timedelta
 
 HOME = os.path.expanduser("~")
 HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import providers as _providers
 CLAUDE_DIRS_ENV = "TOKENSTATS_CLAUDE_DIRS"
 CACHE_DIR = f"{HOME}/.cache/tokenstats"
 LIMITS_CACHE = f"{CACHE_DIR}/limits.json"
@@ -224,13 +227,16 @@ def account_view(account, info, error, count):
     """Eintrag für die Anzeige. problem = grau mit „!“: Ordner fehlt, oder Abruffehler ohne Stand."""
     missing = account["state"] == MISSING_FOLDER
     error = error_sentence(error)
-    return {"id": account["id"], "label": account["label"], "state": account["state"],
-            "title": f"Claude · {account['label']}" if count > 1 else "Claude",
+    kind = account.get("kind", "claude")
+    provider_name = _providers.PROVIDER_NAMES.get(kind, "Claude")
+    missing_hint = (_providers.MISSING_FOLDER_HINT_CODEX if kind == "codex" else MISSING_FOLDER_HINT) if missing else None
+    return {"id": account["id"], "kind": kind, "label": account["label"], "state": account["state"],
+            "title": f"{provider_name} · {account['label']}" if count > 1 else provider_name,
             "folder": short_path(account["dir"]) if account["folder"] else None,
             "info": info, "error": error, "errorParts": inline_parts(text_parts(error)), "pct": worst_pct(info),
             "problem": missing or (not info and bool(error)),
             "missing": MISSING_FOLDER_TEXT.format(path=short_path(account["dir"])) if missing else None,
-            "missingHint": MISSING_FOLDER_HINT if missing else None}
+            "missingHint": missing_hint}
 
 
 def claude_command(account, args=""):
@@ -445,26 +451,103 @@ def limits_with_cache(account):
     return entry.get("info"), entry["error"]
 
 
-def main():
-    """Ein Eintrag je Konto unter „accounts“ (Felder aus account_view plus Stand), „tightest“ = ID des
-    knappsten Kontos (beim Öffnen gewählt), „usageAccounts“ = Zahl der Konten, deren Protokolle zählen,
-    „emptyParts“ = Text des leeren Zustands als Satzteile und Befehle (inline_parts)."""
-    result = {"error": None, "priceDate": PRICES_AS_OF, "accounts": [], "tightest": None, "usageAccounts": 0,
-              "emptyParts": inline_parts(EMPTY_PARTS)}
-    accounts = discover_accounts()
-    views = [account_view(account, *limits_with_cache(account), len(accounts)) for account in accounts]
-    result["tightest"] = tightest_id(views)
+def _provider_payload(kind, accounts, limits_fn, usage_fn=None, has_own_3p=False, overrides=None):
+    """Baut einen Anbieter-Eintrag für result["providers"]."""
+    overrides = overrides or {}
+    views = []
+    for account in accounts:
+        info, err = limits_fn(account)
+        if info is not None:
+            annotated = _providers.annotate_tray_limits(kind, account["id"], info.get("limits"), has_own_3p, overrides)
+            info = {**info, "limits": annotated}
+        view = account_view(account, info, err, len(accounts))
+        if info is not None:
+            view["pct"] = _providers.tray_worst_pct(info["limits"])
+        views.append(view)
+    tightest = tightest_id(views)
+    tightest_view = next((v for v in views if v["id"] == tightest), None)
+    rendered = []
     for view in views:
         info = view.pop("info")
-        result["accounts"].append({**view, **(info or NO_INFO)})
+        rendered.append({**view, **(info or NO_INFO)})
     usable = [account for account in accounts if account["state"] == OK]
-    result["usageAccounts"] = len(usable)
-    try:
-        result["usage"] = collect_usage(usable)
-    except Exception as e:
-        result["usage"] = []
-        result["error"] = f"Verbrauch: {type(e).__name__}"
-    json.dump(result, sys.stdout)
+    usage, usage_error = [], None
+    if usage_fn is not None:
+        try:
+            usage = usage_fn(usable)
+        except Exception as e:
+            usage_error = f"Verbrauch: {type(e).__name__}"
+    return {
+        "kind": kind,
+        "name": _providers.PROVIDER_NAMES.get(kind, kind.title()),
+        "accounts": rendered,
+        "tightest": tightest,
+        "pct": tightest_view["pct"] if tightest_view else None,
+        "problem": bool(tightest_view["problem"]) if tightest_view else True,
+        "hasUsage": usage_fn is not None,
+        "usageAccounts": len(usable) if usage_fn is not None else 0,
+        "usage": usage,
+        "usageError": usage_error,
+    }
+
+
+def collect_all():
+    """Sammelt alle erkannten Anbieter (Claude, Codex, Antigravity) für Plasma und Tests."""
+    result = {
+        "error": None, "priceDate": PRICES_AS_OF,
+        "accounts": [], "tightest": None, "usageAccounts": 0, "usage": [],
+        "emptyParts": inline_parts(EMPTY_PARTS),
+        "providers": [], "tightestProvider": None,
+    }
+    provider_list = []
+    overrides = _providers.read_prefs(HOME)["trayOverrides"]
+
+    claude_accounts = discover_accounts()
+    codex_accounts = _providers.discover_codex_accounts(HOME)
+    has_own_3p = bool(claude_accounts or codex_accounts)
+
+    if claude_accounts:
+        p = _provider_payload("claude", claude_accounts, limits_with_cache, collect_usage, has_own_3p, overrides)
+        provider_list.append(p)
+        result["accounts"] = p["accounts"]
+        result["tightest"] = p["tightest"]
+        result["usageAccounts"] = p["usageAccounts"]
+        result["usage"] = p["usage"]
+        result["error"] = p["usageError"]
+
+    if codex_accounts:
+        provider_list.append(_provider_payload(
+            "codex", codex_accounts,
+            lambda a: _providers.codex_limits_with_cache(a, HOME, read_cache, save_entry),
+            lambda usable: _providers.collect_codex_usage(usable, price_for, model_name),
+            has_own_3p, overrides,
+        ))
+
+    ag_accounts = _providers.discover_antigravity_accounts(HOME)
+    if ag_accounts:
+        provider_list.append(_provider_payload(
+            "antigravity", ag_accounts,
+            lambda a: _providers.antigravity_limits_with_cache(a, read_cache, save_entry),
+            usage_fn=None, has_own_3p=has_own_3p, overrides=overrides,
+        ))
+
+    result["providers"] = provider_list
+    result["tightestProvider"] = _providers.tightest_provider_kind(provider_list)
+    return result
+
+
+def main(argv=None):
+    """Gibt das JSON-Dokument für das Plasma-Widget auf stdout aus.
+    Mit `--set-tray <key> <0|1>` wird der Taskbar-Schalter direkt in prefs.json gespeichert (ohne Log-Scan)."""
+    args = sys.argv[1:] if argv is None else argv
+    if len(args) >= 3 and args[0] == "--set-tray" and args[1]:
+        key, val = args[1], args[2] not in ("0", "false", "False", "")
+        prefs = _providers.read_prefs(HOME)
+        prefs["trayOverrides"][key] = val
+        _providers.write_prefs(HOME, prefs)
+        json.dump({"ok": True, "key": key, "inTray": val}, sys.stdout)
+        return
+    json.dump(collect_all(), sys.stdout)
 
 
 if __name__ == "__main__":

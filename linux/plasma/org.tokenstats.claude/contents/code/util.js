@@ -37,7 +37,7 @@ function duration(secs) {
 function limitState(l) {
     // elapsed share of the window, and the gap between used share and elapsed share in seconds
     var left = l.reset ? (Date.parse(l.reset) - Date.now()) / 1000 : -1
-    if (left < 0) return { elapsed: -1, gap: 0, left: 0 }
+    if (left < 0 || !l.window || l.window <= 0) return { elapsed: -1, gap: 0, left: Math.max(0, left) }
     var elapsed = 1 - left / l.window
     return { elapsed: elapsed, gap: (l.pct / 100 - elapsed) * l.window, left: left }
 }

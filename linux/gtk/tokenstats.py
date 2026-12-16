@@ -42,6 +42,10 @@ if gi:
 
 HOME = os.path.expanduser("~")
 HERE = os.path.dirname(os.path.abspath(__file__))
+_CODE_DIR = os.path.normpath(os.path.join(HERE, "..", "plasma", "org.tokenstats.claude", "contents", "code"))
+if _CODE_DIR not in sys.path:
+    sys.path.insert(0, _CODE_DIR)
+import providers as _providers
 CLAUDE_DIRS_ENV = "TOKENSTATS_CLAUDE_DIRS"
 ICON_DIR = f"{HOME}/.cache/tokenstats"
 INTERVAL_S = 300
@@ -299,13 +303,16 @@ def account_view(account, info, note, count):
     """Eintrag für die Anzeige. problem = grau mit „!“: Ordner fehlt, oder Abruffehler ohne Stand."""
     missing = account["state"] == MISSING_FOLDER
     note = error_sentence(note)
-    return {"id": account["id"], "label": account["label"], "state": account["state"],
-            "title": f"Claude · {account['label']}" if count > 1 else "Claude",
+    kind = account.get("kind", "claude")
+    provider_name = _providers.PROVIDER_NAMES.get(kind, "Claude")
+    missing_hint = (_providers.MISSING_FOLDER_HINT_CODEX if kind == "codex" else MISSING_FOLDER_HINT) if missing else None
+    return {"id": account["id"], "kind": kind, "label": account["label"], "state": account["state"],
+            "title": f"{provider_name} · {account['label']}" if count > 1 else provider_name,
             "folder": short_path(account["dir"]) if account["folder"] else None,
             "info": info, "note": note, "pct": worst_pct(info),
             "problem": missing or (not info and bool(note)),
             "missing": MISSING_FOLDER_TEXT.format(path=short_path(account["dir"])) if missing else None,
-            "missingHint": MISSING_FOLDER_HINT if missing else None}
+            "missingHint": missing_hint}
 
 
 def footer_note(page, account, usage_note):
@@ -556,6 +563,32 @@ def collect_usage(accounts, days=31):
     return out
 
 
+def collect_codex_usage(accounts, days=31):
+    """-> {day: {model: [in, out, cache_read, cw5m, cw1h]}} für Codex."""
+    today = datetime.now().astimezone().date()
+    since = today - timedelta(days=days - 1)
+    out = defaultdict(lambda: defaultdict(lambda: [0, 0, 0, 0, 0]))
+    for path in _providers.codex_log_files(accounts):
+        try:
+            st = os.stat(path)
+        except OSError:
+            continue
+        if datetime.fromtimestamp(st.st_mtime).date() < since:
+            continue
+        key = ("codex", path)
+        c = _file_cache.get(key)
+        if not c or c[:2] != (st.st_mtime, st.st_size):
+            c = (st.st_mtime, st.st_size, _providers.scan_codex_log(path))
+            _file_cache[key] = c
+        for day, model, *counts in c[2]:
+            if day < since:
+                continue
+            acc = out[day][model]
+            for i, n in enumerate(counts):
+                acc[i] += n
+    return out
+
+
 def value_of(counts, model):
     p = price_for(model)
     if not p:
@@ -584,7 +617,10 @@ def money(v):
 
 
 def until(iso):
-    secs = int((datetime.fromisoformat(iso) - datetime.now(timezone.utc)).total_seconds())
+    dt = _providers.parse_iso_timestamp(iso)
+    if dt is None:
+        return None
+    secs = int((dt - datetime.now(timezone.utc)).total_seconds())
     return max(secs, 0)
 
 
@@ -792,15 +828,9 @@ class Popup(Gtk.Window):
         head.pack_end(seg, False, False, 0)
         outer.pack_start(head, False, False, 0)
 
-        # Anbieter-Leiste: ein fester Eintrag „Claude“ auf beiden Seiten, der Punkt zeigt das knappste Konto
-        tabs = Gtk.Box(margin_left=10)
-        self.provider_tab = Gtk.ToggleButton(); self.provider_tab.get_style_context().add_class("ts-tab")
-        self.provider_label = Gtk.Label(label="● Claude")
-        self.provider_tab.add(self.provider_label)
-        self.provider_tab.set_active(True)
-        self.provider_tab.connect("toggled", lambda b: b.get_active() or b.set_active(True))
-        tabs.pack_start(self.provider_tab, False, False, 0)
-        outer.pack_start(tabs, False, False, 0)
+        # Anbieter-Leiste: ein Tab je erkanntem Anbieter auf beiden Seiten, der Punkt zeigt das knappste Konto
+        self.provider_bar = Gtk.Box(margin_left=10)
+        outer.pack_start(self.provider_bar, False, False, 0)
         # Kontoleiste: nur auf „Limits“ und ab zwei Konten; bricht um, statt das Fenster zu verbreitern
         self.account_bar = Gtk.FlowBox(margin_left=16, margin_right=16, margin_top=4, margin_bottom=10)
         self.account_bar.set_selection_mode(Gtk.SelectionMode.NONE)
@@ -872,9 +902,14 @@ class Popup(Gtk.Window):
             self.range = key
             self.render()
 
+    def on_provider(self, _btn, kind):
+        if self.app.current_kind != kind:
+            self.app.select_provider(kind)
+            GLib.idle_add(self.render)
+
     def on_account(self, _btn, account_id):
         if self.app.current_id != account_id:
-            self.app.current_id = account_id
+            self.app.select_account(account_id)
             GLib.idle_add(self.render)   # nicht im Klick des Knopfs, den render() gleich ersetzt
 
     def account_chip(self, account, selected):
@@ -900,14 +935,32 @@ class Popup(Gtk.Window):
 
     def render_tabs(self):
         a = self.app
-        tightest = pick_account(a.accounts, None)
-        pct = tightest["pct"] if tightest and not tightest["problem"] else None
-        self.provider_label.set_markup(f'<span foreground="{hexc(GREY if pct is None else color_for(pct))}">●</span> Claude')
+        for c in self.provider_bar.get_children():
+            c.destroy()
+        active_provider = a.provider()
+        for p in a.providers:
+            tightest = pick_account(p["accounts"], None)
+            pct = tightest["pct"] if tightest and not tightest["problem"] else None
+            btn = Gtk.ToggleButton()
+            btn.get_style_context().add_class("ts-tab")
+            lbl = Gtk.Label()
+            lbl.set_markup(f'<span foreground="{hexc(GREY if pct is None else color_for(pct))}">●</span> {GLib.markup_escape_text(p["name"])}')
+            btn.add(lbl)
+            btn.set_active(active_provider is not None and p["kind"] == active_provider["kind"])
+            btn.connect("clicked", self.on_provider, p["kind"])
+            btn.show_all()
+            self.provider_bar.pack_start(btn, False, False, 0)
+        if a.providers:
+            self.provider_bar.show()
+        else:
+            self.provider_bar.hide()
+
+        accounts = active_provider["accounts"] if active_provider else []
         for c in self.account_bar.get_children():
             c.destroy()
-        if self.page == "limits" and len(a.accounts) > 1:
+        if self.page == "limits" and len(accounts) > 1:
             current = a.account()
-            for account in a.accounts:
+            for account in accounts:
                 chip = self.account_chip(account, account is current)
                 chip.show_all()
                 self.account_bar.add(chip)
@@ -920,8 +973,10 @@ class Popup(Gtk.Window):
             c.destroy()
         a = self.app
         self.render_tabs()
+        provider = a.provider()
         account = a.account()
-        warning = footer_note(self.page, account, a.note)
+        usage_note = provider["note"] if provider else a.note
+        warning = footer_note(self.page, account, usage_note)
         stand = f"Stand {a.updated:%H:%M}" if a.updated else "lädt …"
         for c in self.status.get_children():
             c.destroy()
@@ -929,7 +984,7 @@ class Popup(Gtk.Window):
         status = parts_box(prefixed(f"{stand}  ·  ⚠", parts) if parts else [{"kind": "text", "text": stand}])
         status.show_all()
         self.status.pack_start(status, False, False, 0)
-        if a.updated and not a.accounts:
+        if a.updated and not a.providers:
             self.render_empty()
         else:
             (self.render_limits if self.page == "limits" else self.render_usage)()
@@ -938,6 +993,10 @@ class Popup(Gtk.Window):
     def render_empty(self):
         self.body.pack_start(label(EMPTY_TITLE, "ts-h", wrap=True), False, False, 0)
         self.body.pack_start(parts_box(EMPTY_PARTS), False, False, 0)
+
+    def on_toggle_tray(self, _btn, key, current_in_tray):
+        self.app.toggle_tray_limit(key, current_in_tray)
+        GLib.idle_add(self.render)
 
     def render_limits(self):
         account = self.app.account()
@@ -949,11 +1008,14 @@ class Popup(Gtk.Window):
         info = account and account["info"]
         if not info:
             text = account["note"] if account and account["note"] else "Lädt …"
-            if account and len(self.app.accounts) > 1:
+            provider = self.app.provider()
+            if account and provider and len(provider["accounts"]) > 1:
                 self.body.pack_start(label(account["title"], "ts-h", wrap=True), False, False, 0)
             self.body.pack_start(parts_box(text_parts(text)), False, False, 0)
             return
-        worst = max((r["pct"] for r in info["limits"]), default=0)
+        active_limits = [r for r in info["limits"] if r.get("inTray", True)]
+        badge_limits = active_limits or info["limits"]
+        worst = max((r["pct"] for r in badge_limits), default=0)
         h = Gtk.Box(spacing=8)
         h.pack_start(label(account["title"], "ts-h", wrap=True), False, False, 0)   # darf zweizeilig werden
         h.pack_start(label(info["plan"], "ts-dim ts-mono"), False, False, 0)
@@ -961,21 +1023,35 @@ class Popup(Gtk.Window):
         h.pack_end(pill, False, False, 0)
         self.body.pack_start(h, False, False, 0)
         for r in info["limits"]:
+            muted = r.get("inTray") is False
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            if muted:
+                box.set_opacity(0.55)
             top = Gtk.Box(spacing=8)
             top.pack_start(label(r["title"], "ts-h"), False, False, 0)
             top.pack_start(label(r["sub"], "ts-dim"), False, False, 0)
             top.pack_end(markup(label(f"{r['pct']:.0f} %", "ts-h"), text_color_for(r["pct"])), False, False, 0)
+            if r.get("key"):
+                tb = Gtk.Button(label="○" if muted else "●")
+                tb.get_style_context().add_class("ts-btn")
+                tb.set_tooltip_text(
+                    "Für Taskbar ignoriert – klicken zum Aktivieren" if muted
+                    else "Zählt für die Taskbar – klicken zum Ausblenden"
+                )
+                tb.connect("clicked", self.on_toggle_tray, r["key"], not muted)
+                top.pack_end(tb, False, False, 0)
             box.pack_start(top, False, False, 0)
             left = until(r["reset"]) if r["reset"] else None
-            elapsed = None if left is None else 1 - left / r["window"]
+            elapsed = None if (left is None or not r.get("window")) else 1 - left / r["window"]
             box.pack_start(Meter(r["pct"], elapsed), False, False, 2)
             bottom = Gtk.Box()
             reset_txt = ""
             if r["reset"]:
-                rt = datetime.fromisoformat(r["reset"]).astimezone()
-                day = "" if left < 86400 else f"{weekday_short(rt)} "
-                reset_txt = f"Reset {day}{rt:%H:%M}"
+                rt_dt = _providers.parse_iso_timestamp(r["reset"])
+                if rt_dt is not None:
+                    rt = rt_dt.astimezone()
+                    day = "" if (left is not None and left < 86400) else f"{weekday_short(rt)} "
+                    reset_txt = f"Reset {day}{rt:%H:%M}"
             bottom.pack_start(label(reset_txt, "ts-dim"), False, False, 0)
             if elapsed is not None:
                 gap = (r["pct"] / 100 - elapsed) * r["window"]
@@ -996,13 +1072,22 @@ class Popup(Gtk.Window):
             self.body.pack_start(row, False, False, 0)
 
     def render_usage(self):
-        usage = self.app.usage
+        provider = self.app.provider()
+        if not provider:
+            self.body.pack_start(label("Lädt …", "ts-dim"), False, False, 0)
+            return
+        if not provider["hasUsage"]:
+            self.body.pack_start(label(provider["name"], "ts-h"), False, False, 0)
+            self.body.pack_start(label("Für diesen Anbieter gibt es noch keine Verbrauchsauswertung.", "ts-dim", wrap=True),
+                                 False, False, 0)
+            return
+        usage = provider["usage"]
         today = datetime.now().astimezone().date()
         # gezählt werden die Konten, deren Protokolle eingelesen werden (ohne fehlende Ordner)
-        accounts = [a for a in self.app.accounts if a["state"] == OK]
+        accounts = [a for a in provider["accounts"] if a["state"] == OK]
         info = accounts[0]["info"] if accounts else None
         h = Gtk.Box(spacing=8)
-        h.pack_start(label("Claude", "ts-h"), False, False, 0)
+        h.pack_start(label(provider["name"], "ts-h"), False, False, 0)
         if len(accounts) > 1:
             h.pack_start(label(f"{len(accounts)} Konten", "ts-dim ts-mono"), False, False, 0)
         elif info:
@@ -1173,8 +1258,9 @@ class App:
         prov = Gtk.CssProvider(); prov.load_from_data(CSS)
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov,
                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-        # accounts: [account_view(...)], current_id: gewähltes Konto auf „Limits“ (None = das knappste)
-        self.accounts, self.current_id, self.usage, self.note, self.updated = [], None, {}, "", None
+        self.providers, self.current_kind, self.current_id = [], None, None
+        self.chosen_by_kind = {}
+        self.accounts, self.usage, self.note, self.updated = [], {}, "", None
         self.popup = Popup(self)
         self.tray = Tray(self.toggle)
         self.refresh()
@@ -1184,7 +1270,10 @@ class App:
         if self.popup.get_visible():
             self.popup.hide()
         else:
-            self.current_id = tightest_id(self.accounts)   # beim Öffnen ist das knappste Konto gewählt
+            # beim Öffnen sind knappster Anbieter und dessen knappstes Konto gewählt
+            self.current_kind = _providers.tightest_provider_kind(self.providers)
+            p = self.provider()
+            self.current_id = tightest_id(p["accounts"]) if p else None
             self.popup.show_at(x, y)
         return False
 
@@ -1192,26 +1281,109 @@ class App:
         threading.Thread(target=self._work, daemon=True).start()
         return True
 
+    def provider(self):
+        by_kind = {p["kind"]: p for p in self.providers}
+        return by_kind.get(self.current_kind) or by_kind.get(_providers.tightest_provider_kind(self.providers))
+
+    def select_provider(self, kind):
+        self.current_kind = kind
+        p = self.provider()
+        saved = self.chosen_by_kind.get(kind)
+        self.current_id = saved if (p and any(a["id"] == saved for a in p["accounts"])) else (tightest_id(p["accounts"]) if p else None)
+
+    def select_account(self, account_id):
+        self.current_id = account_id
+        p = self.provider()
+        if p:
+            self.chosen_by_kind[p["kind"]] = account_id
+
     def account(self):
-        return pick_account(self.accounts, self.current_id)
+        p = self.provider()
+        return pick_account(p["accounts"], self.current_id) if p else None
+
+    def _build_provider(self, kind, found, limits_fn, usage_fn=None, has_own_3p=False, overrides=None):
+        overrides = overrides or {}
+        accounts = []
+        for account in found:
+            info, note = limits_fn(account)
+            if info is not None:
+                annotated = _providers.annotate_tray_limits(kind, account["id"], info.get("limits"), has_own_3p, overrides)
+                info = {**info, "limits": annotated}
+            view = account_view(account, info, note, len(found))
+            if info is not None:
+                view["pct"] = _providers.tray_worst_pct(info["limits"])
+            accounts.append(view)
+        tightest = pick_account(accounts, None)
+        usage, note = {}, ""
+        if usage_fn is not None:
+            try:
+                usage = usage_fn([account for account in found if account["state"] == OK])
+            except Exception as e:
+                note = f"Verbrauch: {type(e).__name__}"
+        return {
+            "kind": kind,
+            "name": _providers.PROVIDER_NAMES.get(kind, kind.title()),
+            "accounts": accounts,
+            "pct": tightest["pct"] if tightest else None,
+            "problem": bool(tightest["problem"]) if tightest else True,
+            "hasUsage": usage_fn is not None,
+            "usage": usage,
+            "note": note,
+        }
+
+    def toggle_tray_limit(self, key, current_in_tray):
+        new_val = _providers.toggle_tray_override(HOME, key, current_in_tray)
+        for p in self.providers:
+            for a in p["accounts"]:
+                info = a.get("info")
+                if not info:
+                    continue
+                for r in info["limits"]:
+                    if r.get("key") == key:
+                        r["inTray"] = new_val
+                a["pct"] = _providers.tray_worst_pct(info["limits"])
+            tightest = pick_account(p["accounts"], None)
+            p["pct"] = tightest["pct"] if tightest else None
+        worst = max((r["pct"] for pr in self.providers for a in pr["accounts"] if a["info"]
+                     for r in a["info"]["limits"] if r.get("inTray", True)), default=0)
+        self.tray.set_percent(worst)
 
     def _work(self):
-        found = discover_accounts()
-        accounts = [account_view(account, *limits_with_cache(account), len(found)) for account in found]
-        note = ""
-        try:
-            usage = collect_usage([account for account in found if account["state"] == OK])
-        except Exception as e:
-            usage, note = self.usage, f"Verbrauch: {type(e).__name__}"
-        GLib.idle_add(self._apply, accounts, usage, note)
+        providers = []
+        overrides = _providers.read_prefs(HOME)["trayOverrides"]
+        claude_found = discover_accounts()
+        codex_found = _providers.discover_codex_accounts(HOME)
+        has_own_3p = bool(claude_found or codex_found)
+        if claude_found:
+            providers.append(self._build_provider("claude", claude_found, limits_with_cache, collect_usage, has_own_3p, overrides))
+        if codex_found:
+            providers.append(self._build_provider(
+                "codex", codex_found,
+                lambda a: _providers.codex_limits_with_cache(a, HOME, read_cache, save_entry),
+                collect_codex_usage, has_own_3p, overrides,
+            ))
+        ag_found = _providers.discover_antigravity_accounts(HOME)
+        if ag_found:
+            providers.append(self._build_provider(
+                "antigravity", ag_found,
+                lambda a: _providers.antigravity_limits_with_cache(a, read_cache, save_entry),
+                usage_fn=None, has_own_3p=has_own_3p, overrides=overrides,
+            ))
+        GLib.idle_add(self._apply, providers)
 
-    def _apply(self, accounts, usage, note):
-        # Auswahl über die Konto-ID halten; fällt das Konto weg (oder war noch keins da), das knappste
-        self.accounts, self.usage, self.note = accounts, usage, note
-        if not any(a["id"] == self.current_id for a in accounts):
-            self.current_id = tightest_id(accounts)
+    def _apply(self, providers):
+        self.providers = providers
+        if not any(p["kind"] == self.current_kind for p in providers):
+            self.current_kind = _providers.tightest_provider_kind(providers)
+        p = self.provider()
+        self.accounts = p["accounts"] if p else []
+        self.usage = p["usage"] if p else {}
+        self.note = p["note"] if p else ""
+        if not any(a["id"] == self.current_id for a in self.accounts):
+            self.current_id = tightest_id(self.accounts)
         self.updated = datetime.now()
-        worst = max((r["pct"] for a in accounts if a["info"] for r in a["info"]["limits"]), default=0)
+        worst = max((r["pct"] for pr in providers for a in pr["accounts"] if a["info"]
+                     for r in a["info"]["limits"] if r.get("inTray", True)), default=0)
         self.tray.set_percent(worst)
         if self.popup.get_visible():
             self.popup.render()
