@@ -270,6 +270,9 @@ private struct AccountsSections: View {
         let provider = entry.provider
         let missing = entry.status == .missingFolder
         let name = store.label(for: provider) ?? provider.displayName
+        // Beim Bearbeiten beginnen Feld, Hinweis und E-Mail-Zeile an einer Kante (Designer-Runde 1,
+        // PR #12); sonst stehen die Angaben unter dem Namen, neben der Checkbox.
+        let indent: CGFloat = editing == provider.id ? 0 : 20
         return VStack(alignment: .leading, spacing: 3) {
             if editing == provider.id {
                 editor(provider)
@@ -304,16 +307,16 @@ private struct AccountsSections: View {
             }
             detailLine(email: provider.source.email ?? store.states[provider.id]?.snapshot?.account?.name,
                        provider: provider, kind: kind)
-                .padding(.leading, 20)
+                .padding(.leading, indent)
             switch entry.status {
             case .missingFolder:
                 notice("exclamationmark.triangle", UsageStore.missingFolderShort(hidden: store.isHidden(provider.id)),
                        Severity.crit.textColor)
                     .help(UsageStore.missingFolderHint(hidden: false))
-                    .padding(.leading, 20)
+                    .padding(.leading, indent)
             case .notSignedIn:
                 signInNotice(kind.signInCommand(folder: folderText(provider, kind: kind)))
-                    .padding(.leading, 20)
+                    .padding(.leading, indent)
             default:
                 EmptyView()
             }
@@ -444,6 +447,8 @@ private struct AccountsSections: View {
                 .help(fullPath(provider, kind: kind).path)
                 Spacer(minLength: 8)
                 Text("Doppelt").hint().fixedSize()
+                // Nur wirksame Punkte: „Im Finder zeigen“ (der Ordner ist da), „Entfernen“ nur bei
+                // „Von Hand“; keine Bezeichnung, denn die Zeile zeigt kein eigenes Konto.
                 rowMenu(provider, kind: kind, name: folder, canRename: false, missing: false)
             }
             Text("Selbes Konto wie „\(owner)“, wird nicht doppelt gezeigt.")
