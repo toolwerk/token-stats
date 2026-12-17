@@ -49,6 +49,9 @@ struct AccountSource: Sendable, Equatable {
     var origin: Origin = .standard
     /// Kontokennung des Anbieters (`accountUuid`, ChatGPT-`account_id`) – erkennt doppelte Anmeldungen.
     var identity: String?
+    /// Kontoschlüssel für den Verbrauch (`UsageAccountKey`), nur ein Hash – ordnet Logs ohne
+    /// Kontofeld über den Ordner zu (Konzept „Geräteabgleich“ §2.3, Regel 3).
+    var usageKey: String?
     var email: String?
     var name: String?
 

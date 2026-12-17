@@ -18,6 +18,7 @@ struct CodexProvider: UsageProvider {
         let file = (folder ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: ".codex")).appending(path: "auth.json")
         if let data = try? Data(contentsOf: file), let account = Self.parseAccount(data) {
             source.identity = account.id
+            source.usageKey = account.id.flatMap { UsageAccountKey.codex(accountID: $0) }
             source.email = account.email
         }
         self.source = source
