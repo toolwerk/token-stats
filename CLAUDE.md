@@ -37,11 +37,19 @@ auch ohne Xcode – Änderungserkennung und Timeline der Widgets).
 
 iOS-App (Issue #11): `make ios` baut für den Simulator, `make ios-run` startet sie dort mit
 Demo-Werten zweier Macs (`TOKENSTATS_DEMO=1`; `TOKENSTATS_TAB=usage` für den zweiten Tab,
-Screenshot mit `xcrun simctl io booted screenshot`). Der echte Weg über CloudKit braucht
-den Container `iCloud.de.mahype.TokenStats` im Developer-Portal; die Mac-App bekommt die
-iCloud-Berechtigung nur mit `make build ICLOUD=1` bzw. `make release ICLOUD=1` (verlangt
-ein Provisioning-Profil, für Developer ID `PROVISIONING_PROFILE_SPECIFIER` mitgeben).
-Ohne sie ist „Stand nach iCloud übertragen“ in den Einstellungen ausgegraut.
+Screenshot mit `xcrun simctl io booted screenshot`). Der Container `iCloud.de.mahype.TokenStats`
+existiert. `make release` baut immer mit iCloud (`ICLOUD=0` ohne): `Scripts/embed-icloud.sh`
+bettet das Xcode-verwaltete Developer-ID-Profil „Mac Team Direct Provisioning Profile:
+de.mahype.TokenStats“ ein und signiert die App mit `Config/TokenStats-iCloud.entitlements`
+neu. Fehlt das Profil (neuer Rechner, neues Zertifikat), legt Xcode es bei einem
+Developer-ID-Export an: Release ad hoc archivieren, App im Archiv ad hoc mit den
+iCloud-Entitlements nachsignieren, dann `xcodebuild -exportArchive -allowProvisioningUpdates`
+mit `method developer-id`, `signingStyle automatic`. Developer-ID-Apps nutzen CloudKit
+**Production** – das Schema (`Config/CloudKit-Schema.ckdb`) muss dort stehen, sonst schlägt
+das Schreiben fehl. `make build ICLOUD=1` (Debug) braucht ein Development-Profil für
+`de.mahype.TokenStats.debug` und einen registrierten Mac. Ohne Berechtigung ist „Stand nach
+iCloud übertragen“ ausgegraut. Nie eine Testkopie mit der Release-Bundle-ID starten: macOS
+hängt dann den Anmeldeeintrag „Bei Anmeldung starten“ auf die Kopie um.
 
 Die App cacht den letzten Stand in `~/Library/Application Support/TokenStats/state.json`
 und fragt nach einem Neustart erst nach Ablauf des Intervalls wieder ab — häufiges
@@ -98,8 +106,8 @@ ist nötig, sonst lehnt Apple die App wegen `get-task-allow` ab.
 ## Nächster Schritt
 
 Rest von v2 (SPEC.md §8): Mitteilungen bei 50/80/90 % und bei Reset (§5). Für die
-iOS-Fassung (Issue #11) steht der Live-Test aus: Container anlegen, Developer-ID-Profil mit
-iCloud, TestFlight.
+iOS-Fassung (Issue #11) steht der Live-Test aus: App Group `group.de.mahype.TokenStats` im
+Portal, CloudKit-Schema nach Production, Ende-zu-Ende-Test, TestFlight (SPEC §9).
 
 ## Harte Randbedingungen
 

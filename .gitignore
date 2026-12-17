@@ -2,7 +2,6 @@
 build/
 # Wird aus project.yml erzeugt (make project)
 TokenStats.xcodeproj/
-Config/TokenStats.entitlements
 Config/TokenStatsWidgets.entitlements
 Config/TokenStatsiOS.entitlements
 Config/TokenStatsWidgetsiOS.entitlements

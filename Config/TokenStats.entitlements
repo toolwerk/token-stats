@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Entitlements der Mac-App ohne iCloud (make build/release ohne ICLOUD=1): nur die App Group
+     für die Widgets. Mit iCloud gilt TokenStats-iCloud.entitlements. -->
+<plist version="1.0">
+<dict>
+    <key>com.apple.security.application-groups</key>
+    <array>
+        <string>$(APP_GROUP)</string>
+    </array>
+</dict>
+</plist>
