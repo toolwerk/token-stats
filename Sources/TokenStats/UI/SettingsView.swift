@@ -54,7 +54,7 @@ struct SettingsView: View {
                     .fixedSize()
                 } label: {
                     HelpLabel("Stichtag des Abos",
-                              help: "Beginn des Zeitraums „Abrechnungsmonat“. In kürzeren Monaten gilt der Monatsletzte.")
+                              help: SettingsHelp.billingDay)
                 }
                 .onChange(of: settings.billingDay) { consumption.refresh() }
 
@@ -66,7 +66,7 @@ struct SettingsView: View {
                     .fixedSize()
                 } label: {
                     HelpLabel("Abfrageintervall",
-                              help: "Die Usage-Endpunkte sind hart rate-limitiert. Kürzer als 5 Minuten führt zu Fehlern.")
+                              help: SettingsHelp.interval)
                 }
             }
 
@@ -79,7 +79,7 @@ struct SettingsView: View {
                           detail: SnapshotCloud.isEntitled
                               ? "Für die Token-Stats-App auf dem iPhone"
                               : "Nicht verfügbar: Dieser Build hat keine iCloud-Berechtigung.",
-                          help: "Limits und Verbrauch dieses Macs – Prozente, Reset-Zeiten, Tagessummen – in deine private iCloud-Datenbank, für die Token-Stats-App auf dem iPhone. Keine Zugangsdaten, keine Logs.")
+                          help: SettingsHelp.cloud)
             }
 
             Section("Updates") {
@@ -87,7 +87,7 @@ struct SettingsView: View {
                           isOn: $updater.automaticallyChecks,
                           enabled: updater.isAvailable,
                           detail: nil,
-                          help: "Einmal täglich, ohne Systemdaten. Updates werden beim Beenden installiert.")
+                          help: SettingsHelp.updates)
                 LabeledContent {
                     Button("Jetzt suchen") { updater.checkNow() }
                         .disabled(!updater.isAvailable)
@@ -114,8 +114,12 @@ struct SettingsView: View {
         .onAppear { launchAtLogin = settings.launchAtLogin }
     }
 
+    /// Nur für Bilder (Debug): ganze Höhe statt Bildschirmhöhe.
+    nonisolated(unsafe) static var heightLimit: CGFloat?
+
     private static var maxHeight: CGFloat {
-        max((NSScreen.main?.visibleFrame.height ?? 800) - 80, 400)
+        if let heightLimit { return heightLimit }
+        return max((NSScreen.main?.visibleFrame.height ?? 800) - 80, 400)
     }
 
     private static var version: String {
@@ -142,7 +146,7 @@ struct SettingsView: View {
 /// Konten je Anbieter“, Entwurf „Einstellungen aufräumen“ vom 17.12.2026): Checkbox, Herkunft
 /// als Text, ⋯-Menü (Bezeichnung ändern, Im Finder zeigen, Entfernen), E-Mail und Ordner in
 /// einer Sekundärzeile, Fehler als Satz in der Zeile. Wirkt sofort.
-private struct AccountsSections: View {
+struct AccountsSections: View {
     @Bindable var settings: AppSettings
     let store: UsageStore
     /// Nach jeder Änderung: Konten neu suchen, Verbrauch neu einlesen.
@@ -151,6 +155,15 @@ private struct AccountsSections: View {
     /// Konto, dessen Bezeichnung gerade bearbeitet wird.
     @State private var editing: String?
     @State private var draft = ""
+
+    init(settings: AppSettings, store: UsageStore, editing: String? = nil, draft: String = "",
+         changed: @escaping () -> Void) {
+        self.settings = settings
+        self.store = store
+        self.changed = changed
+        _editing = State(initialValue: editing)
+        _draft = State(initialValue: draft)
+    }
 
     var body: some View {
         let claude = entries(.claude)
@@ -193,7 +206,7 @@ private struct AccountsSections: View {
 
     /// Einträge eines Anbieters: das Standardkonto nur, wenn es da ist; Ordner „von Hand“
     /// immer, auch wenn sie fehlen oder doppelt sind – sonst ließen sie sich nicht entfernen.
-    private func entries(_ kind: AccountDiscovery.FolderKind) -> [AccountEntry] {
+    func entries(_ kind: AccountDiscovery.FolderKind) -> [AccountEntry] {
         store.entries.filter { entry in
             guard entry.provider.kind == kind.rawValue else { return false }
             return entry.status != .ok || entry.provider.isInstalled()
@@ -202,7 +215,7 @@ private struct AccountsSections: View {
 
     // MARK: Abschnitte
 
-    private func kindSection(_ kind: AccountDiscovery.FolderKind, _ entries: [AccountEntry]) -> some View {
+    func kindSection(_ kind: AccountDiscovery.FolderKind, _ entries: [AccountEntry]) -> some View {
         Section("\(kind.displayName)-Konten") {
             ForEach(entries.filter { !$0.isDuplicate }, id: \.id) { accountRow($0, kind: kind) }
             ForEach(entries.filter(\.isDuplicate), id: \.id) { duplicateRow($0, kind: kind) }
@@ -215,7 +228,7 @@ private struct AccountsSections: View {
     }
 
     /// Inhalt des ⓘ an „Weiteres Konto“: nur der Befehl dieses Anbieters, mit Kopieren-Knopf.
-    private func addHelp(_ kind: AccountDiscovery.FolderKind) -> some View {
+    func addHelp(_ kind: AccountDiscovery.FolderKind) -> some View {
         let command = Self.exampleCommand(kind)
         return VStack(alignment: .leading, spacing: 8) {
             Text("Weitere Konten legst du mit eigenem Ordner an:")
@@ -223,7 +236,7 @@ private struct AccountsSections: View {
                 CommandRow(command: command)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button {
-                    copy(command)
+                    SettingsCopy.copy(command)
                 } label: {
                     Image(systemName: "doc.on.doc")
                 }
@@ -266,7 +279,7 @@ private struct AccountsSections: View {
 
     /// Kontozeile: Kopf mit Checkbox, Herkunft und ⋯-Menü; darunter E-Mail und Ordner und,
     /// falls nötig, ein Hinweis – alles an der Kante des Namens.
-    private func accountRow(_ entry: AccountEntry, kind: AccountDiscovery.FolderKind) -> some View {
+    func accountRow(_ entry: AccountEntry, kind: AccountDiscovery.FolderKind) -> some View {
         let provider = entry.provider
         let missing = entry.status == .missingFolder
         let name = store.label(for: provider) ?? provider.displayName
@@ -315,7 +328,7 @@ private struct AccountsSections: View {
                     .help(UsageStore.missingFolderHint(hidden: false))
                     .padding(.leading, indent)
             case .notSignedIn:
-                signInNotice(kind.signInCommand(folder: folderText(provider, kind: kind)))
+                signInNotice(SettingsCopy.signInCommand(kind: kind, folderDisplay: provider.source.folderDisplay))
                     .padding(.leading, indent)
             default:
                 EmptyView()
@@ -326,18 +339,23 @@ private struct AccountsSections: View {
     /// Ein Bedienelement je Zeile, immer an derselben Stelle (Entwurf E5).
     private func rowMenu(_ provider: any UsageProvider, kind: AccountDiscovery.FolderKind, name: String,
                          canRename: Bool, missing: Bool) -> some View {
-        Menu {
-            if canRename {
-                Button("Bezeichnung ändern …") {
-                    draft = store.customLabel(provider.id) ?? ""
-                    editing = provider.id
+        let items = AccountRowMenu.items(origin: provider.source.origin, manualPath: provider.source.folder?.path,
+                                         canRename: canRename, missing: missing)
+        return Menu {
+            ForEach(items) { item in
+                if item.dividerBefore { Divider() }
+                Button(item.title, role: item.destructive ? .destructive : nil) {
+                    switch item.action {
+                    case .rename:
+                        draft = store.customLabel(provider.id) ?? ""
+                        editing = provider.id
+                    case .reveal:
+                        reveal(provider, kind: kind)
+                    case .remove(let path):
+                        removeFolder(path, kind: provider.kind)
+                    }
                 }
-            }
-            Button("Im Finder zeigen") { reveal(provider, kind: kind) }
-                .disabled(missing)
-            if provider.source.origin == .manual, let path = provider.source.folder?.path {
-                Divider()
-                Button("Entfernen", role: .destructive) { removeFolder(path, kind: provider.kind) }
+                .disabled(!item.enabled)
             }
         } label: {
             Image(systemName: "ellipsis.circle")
@@ -380,7 +398,7 @@ private struct AccountsSections: View {
     /// Tooltip des Knopfes und landet in der Zwischenablage (Entwurf E8).
     private func signInNotice(_ command: String) -> some View {
         let label = notice("exclamationmark.triangle", "Keine Anmeldung in diesem Ordner.", Severity.warn.textColor)
-        let button = Button("Anmeldebefehl kopieren", systemImage: "doc.on.doc") { copy(command) }
+        let button = Button("Anmeldebefehl kopieren", systemImage: "doc.on.doc") { SettingsCopy.copy(command) }
             .buttonStyle(.link)
             .font(.system(size: 11))
             .help(command)
@@ -430,7 +448,7 @@ private struct AccountsSections: View {
 
     /// Doppelter Ordner als Zeile wie die anderen: Ordner, rechts „Doppelt“ und das Menü,
     /// darunter, zu welchem Konto er gehört.
-    private func duplicateRow(_ entry: AccountEntry, kind: AccountDiscovery.FolderKind) -> some View {
+    func duplicateRow(_ entry: AccountEntry, kind: AccountDiscovery.FolderKind) -> some View {
         let provider = entry.provider
         let folder = folderText(provider, kind: kind)
         var owner = provider.displayName
@@ -469,11 +487,6 @@ private struct AccountsSections: View {
         }
         .font(.system(size: 11))
         .foregroundStyle(color)
-    }
-
-    private func copy(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
     }
 
     /// Voller Ordnerpfad, beim Standardkonto `~/.claude` bzw. `~/.codex` im Home.
@@ -627,3 +640,196 @@ private struct SwitchRow: View {
         }
     }
 }
+
+// MARK: - Menü und Zwischenablage (testbar)
+
+/// Einträge des ⋯-Menüs einer Kontozeile. Nur wirksame Punkte (Designer-Runde 1, PR #12):
+/// „Bezeichnung ändern …“ nur bei eigenen Konten, „Entfernen“ nur bei Ordnern „von Hand“.
+enum AccountRowMenu {
+    enum Action: Equatable { case rename, reveal, remove(String) }
+
+    struct Item: Identifiable, Equatable {
+        let title: String
+        let action: Action
+        var enabled = true
+        var destructive = false
+        var dividerBefore = false
+        var id: String { title }
+    }
+
+    static func items(origin: AccountSource.Origin, manualPath: String?, canRename: Bool, missing: Bool) -> [Item] {
+        var items: [Item] = []
+        if canRename { items.append(Item(title: "Bezeichnung ändern …", action: .rename)) }
+        items.append(Item(title: "Im Finder zeigen", action: .reveal, enabled: !missing))
+        if origin == .manual, let manualPath {
+            items.append(Item(title: "Entfernen", action: .remove(manualPath), destructive: true, dividerBefore: true))
+        }
+        return items
+    }
+}
+
+/// „Anmeldebefehl kopieren“ und „Befehl kopieren“.
+enum SettingsCopy {
+    /// Befehl für den Ordner der Zeile, wie er angezeigt wird (`~/claude-alt`); beim
+    /// Standardkonto `~/.claude` bzw. `~/.codex`.
+    static func signInCommand(kind: AccountDiscovery.FolderKind, folderDisplay: String?) -> String {
+        kind.signInCommand(folder: folderDisplay ?? "~/\(kind.standardFolder)")
+    }
+
+    static func copy(_ text: String, to pasteboard: NSPasteboard = .general) {
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+    }
+}
+
+/// Texte der ⓘ-Popover, wörtlich aus den früheren Fußnoten.
+enum SettingsHelp {
+    static let billingDay = "Beginn des Zeitraums „Abrechnungsmonat“. In kürzeren Monaten gilt der Monatsletzte."
+    static let interval = "Die Usage-Endpunkte sind hart rate-limitiert. Kürzer als 5 Minuten führt zu Fehlern."
+    static let cloud = "Limits und Verbrauch dieses Macs – Prozente, Reset-Zeiten, Tagessummen – in deine private iCloud-Datenbank, für die Token-Stats-App auf dem iPhone. Keine Zugangsdaten, keine Logs."
+    static let updates = "Einmal täglich, ohne Systemdaten. Updates werden beim Beenden installiert."
+}
+
+#if DEBUG
+// MARK: - Bilder der Einstellungen ohne Bildschirm
+
+/// `TOKENSTATS_SETTINGS_SHOTS=<Ordner>` (nur Debug, mit `TOKENSTATS_DEMO_ACCOUNTS`): rendert
+/// die Einstellungen offscreen in voller Höhe, dazu Popover- und Menüinhalte neben ihrer Zeile.
+/// Für Reviews bei gesperrtem Bildschirm; Schalter zeichnet AppKit offscreen als inaktiv.
+@MainActor
+struct SettingsScreenshots {
+    let settings: AppSettings
+    let store: UsageStore
+    let consumption: ConsumptionStore
+    let updater: Updater
+
+    func run(into directory: URL) {
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let scenario = ProcessInfo.processInfo.environment["TOKENSTATS_DEMO_ACCOUNTS"] ?? "demo"
+            for (suffix, appearance) in [("hell", NSAppearance.Name.aqua), ("dunkel", .darkAqua)] {
+                func file(_ name: String) -> URL { directory.appending(path: "\(name)-\(suffix).png") }
+                SettingsView.heightLimit = 10_000
+                try render(SettingsView(settings: settings, store: store, consumption: consumption, updater: updater),
+                           appearance, to: file("einstellungen-voll-\(scenario)"))
+                let sections = AccountsSections(settings: settings, store: store) {}
+                let claude = sections.entries(.claude)
+                if let edit = ProcessInfo.processInfo.environment["TOKENSTATS_DEMO_EDIT"], !edit.isEmpty {
+                    let editing = AccountsSections(settings: settings, store: store, editing: edit,
+                                                   draft: store.customLabel(edit) ?? "") {}
+                    try render(form { editing.kindSection(.claude, claude) }, appearance, to: file("bezeichnung-bearbeiten"))
+                }
+                guard scenario == "invalid" else { continue }
+                unsetenv("TOKENSTATS_DEMO_EDIT")
+                try render(attached(form {
+                    Section("Daten") {
+                        LabeledContent { Text("1.") } label: { HelpLabel("Stichtag des Abos", help: SettingsHelp.billingDay) }
+                    }
+                }, leading: 150, popover: true) { Text(SettingsHelp.billingDay).fixedSize(horizontal: false, vertical: true) },
+                    appearance, to: file("popover-stichtag"))
+                try render(attached(form {
+                    Section("iPhone") {
+                        SwitchRow("Stand nach iCloud übertragen", isOn: .constant(true), enabled: true,
+                                  detail: "Für die Token-Stats-App auf dem iPhone", help: SettingsHelp.cloud)
+                    }
+                }, leading: 110, popover: true) { Text(SettingsHelp.cloud).fixedSize(horizontal: false, vertical: true) },
+                    appearance, to: file("popover-icloud"))
+                try render(attached(form {
+                    Section("Claude-Konten") {
+                        LabeledContent { Button("Ordner hinzufügen …") {} } label: { HelpLabel("Weiteres Konto") { EmptyView() } }
+                    }
+                }, leading: 30, popover: true) { sections.addHelp(.claude) }, appearance, to: file("popover-weiteres-konto"))
+                // Menüs: dieselben Einträge wie das echte ⋯-Menü (`AccountRowMenu`).
+                if let normal = claude.first(where: { !$0.isDuplicate && $0.provider.source.origin == .manual && $0.status != .missingFolder }) ?? claude.first {
+                    try render(attached(form { Section("Claude-Konten") { sections.accountRow(normal, kind: .claude) } }, leading: 250) {
+                        menuCard(AccountRowMenu.items(origin: normal.provider.source.origin, manualPath: normal.provider.source.folder?.path,
+                                                      canRename: true, missing: false))
+                    }, appearance, to: file("menue-konto"))
+                }
+                if let duplicate = claude.first(where: \.isDuplicate) {
+                    try render(attached(form { Section("Claude-Konten") { sections.duplicateRow(duplicate, kind: .claude) } }, leading: 250) {
+                        menuCard(AccountRowMenu.items(origin: duplicate.provider.source.origin, manualPath: duplicate.provider.source.folder?.path,
+                                                      canRename: false, missing: false))
+                    }, appearance, to: file("menue-doppelt"))
+                }
+            }
+            NSApp.terminate(nil)
+        } catch {
+            FileHandle.standardError.write(Data("Bilder fehlgeschlagen: \(error)\n".utf8))
+            exit(1)
+        }
+    }
+
+    private func form(@ViewBuilder _ content: () -> some View) -> some View {
+        Form { content() }.formStyle(.grouped).frame(width: 460).fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Zeile mit schwebender Fläche darunter (Popover bzw. Menü), versetzt um `leading`.
+    private func attached(_ row: some View, leading: CGFloat, popover: Bool = false,
+                          @ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: -14) {
+            row
+            Group {
+                if popover {
+                    // Wie im echten Popover (HelpButton): callout, 300 pt breit, 12 pt Rand.
+                    floating(content().font(.callout).frame(width: 300, alignment: .leading).padding(12))
+                } else {
+                    content()
+                }
+            }
+            .padding(.leading, leading)
+                .padding(.bottom, 24)
+        }
+        .frame(width: 460, alignment: .leading)
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private func floating(_ content: some View) -> some View {
+        content
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor)))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.15)))
+            .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
+    }
+
+    private func menuCard(_ items: [AccountRowMenu.Item]) -> some View {
+        floating(
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(items) { item in
+                    if item.dividerBefore { Divider().padding(.vertical, 5).padding(.horizontal, 10) }
+                    Text(item.title)
+                        .foregroundStyle(item.enabled ? Color.primary : Color(nsColor: .disabledControlTextColor))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 3)
+                }
+            }
+            .font(.system(size: 13))
+            .padding(.vertical, 5)
+            .frame(minWidth: 180, alignment: .leading)
+        )
+        .fixedSize()
+    }
+
+    private func render(_ view: some View, _ appearance: NSAppearance.Name, to url: URL) throws {
+        let hosting = NSHostingView(rootView: view.environment(\.colorScheme, appearance == .darkAqua ? .dark : .light))
+        hosting.appearance = NSAppearance(named: appearance)
+        let window = NSWindow(contentRect: CGRect(x: -20_000, y: -20_000, width: 460, height: 400),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: appearance)
+        window.contentView = hosting
+        hosting.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: .now + 0.4)
+        let size = hosting.fittingSize
+        window.setContentSize(size)
+        hosting.frame = CGRect(origin: .zero, size: size)
+        hosting.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: .now + 0.4)
+        guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { throw CocoaError(.fileWriteUnknown) }
+        NSAppearance(named: appearance)!.performAsCurrentDrawingAppearance {
+            hosting.cacheDisplay(in: hosting.bounds, to: rep)
+        }
+        guard let data = rep.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
+        try data.write(to: url)
+        print(url.path)
+    }
+}
+#endif
