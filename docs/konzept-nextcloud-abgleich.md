@@ -1,24 +1,26 @@
 # Konzept: Geräteabgleich und Verbrauch pro Konto
 
-Speicherorte: iCloud, Nextcloud, Google Drive. Stand 17.12.2026, mit Svens geänderten Vorgaben
-von 15:45 und 15:46 Uhr. Nur Konzept, noch nichts umgesetzt. Grundlage sind
-[SPEC.md](../SPEC.md) (vor allem §6 „Mehrere Konten je Anbieter“ und §7 „iOS-App“) und der Code
-auf `main` (`ed54a1b`). Was hier „Vorschlag“ heißt, gilt erst mit Svens OK; die offenen Fragen
-stehen gesammelt in [Abschnitt 12](#12-offene-fragen-an-sven).
+Speicherorte: iCloud, Nextcloud, Google Drive. Stand 17.12.2026, mit Svens Entscheidungen vom
+selben Tag. Nur Konzept, noch nichts umgesetzt. Grundlage sind [SPEC.md](../SPEC.md) (vor allem §6
+„Mehrere Konten je Anbieter“ und §7 „iOS-App“) und der Code auf `main` (`ed54a1b`). Was hier
+„Vorschlag“ heißt, gilt erst mit Svens OK. Entschiedenes und noch Offenes steht gesammelt in
+[Abschnitt 12](#12-entscheidungen-und-offene-fragen).
 
 ## Kurzfassung
 
 - **Drei gleichberechtigte Speicherorte:** iCloud, Nextcloud und Google Drive. Der Nutzer wählt
   frei. Alle drei transportieren dasselbe Datenformat und sind austauschbar.
-- **Je Rechner ist ein Speicherort aktiv** (Vorschlag). Rechner sehen sich, wenn sie denselben
+- **Je Rechner ist genau ein Speicherort aktiv.** Rechner sehen sich, wenn sie denselben
   Speicherort und dasselbe Konto dort nutzen.
 - Jeder Rechner schreibt **nur seinen eigenen Stand**: Tagessummen je Konto und Modell. Alle lesen
   alle Stände und rechnen selbst zusammen. Die Geräte-ID verhindert doppeltes Zählen.
 - **Der Verbrauch lässt sich inzwischen einem Konto zuordnen.** SPEC §6 sagt noch, die Logs
   nennten kein Konto. Neuere Logs von Claude Code und Codex tun das (Abschnitt 2).
 - **iCloud auf Windows und Linux geht,** hat aber die meisten Haken: Die Anmeldung gilt 30 Minuten
-  oder zwei Wochen, und jede Antwort macht den alten Anmeldeschlüssel ungültig (Abschnitt 5). Das
-  gehört vor der Umsetzung in einen Probelauf.
+  oder zwei Wochen, und jede Antwort macht den alten Anmeldeschlüssel ungültig (Abschnitt 5). Es
+  wird trotzdem angeboten, mit deutlichem Hinweis auf die Neuanmeldung etwa alle zwei Wochen.
+- **Reihenfolge:** zuerst Mac und iPhone über iCloud. Windows und Linux folgen mit dem gemeinsamen
+  Rust-Kern, Nextcloud und Google Drive auf dem iPhone nach den Rechnern.
 
 ## 1. Feste Entscheidungen
 
@@ -27,6 +29,11 @@ stehen gesammelt in [Abschnitt 12](#12-offene-fragen-an-sven).
 | iCloud, Nextcloud und Google Drive sind gleichberechtigt | Kein Speicherort ist vorausgewählt oder hervorgehoben |
 | iCloud auch auf Windows und Linux, mit Apple-ID-Anmeldung im Browser | CloudKit Web Services, Container `iCloud.de.mahype.TokenStats`, private Datenbank, Datentyp `Snapshot`. Die frühere Zurückstellung ist aufgehoben |
 | iCloud bleibt für Mac und iPhone | Der Weg aus Issue #11 und PR #10 bleibt und wird nur ergänzt |
+| Je Rechner genau ein aktiver Speicherort | Abschnitt 4.3. Auf dem Mac bleibt die Übertragung für das iPhone eine eigene Option |
+| iCloud auf Windows und Linux wird angeboten, trotz Neuanmeldung etwa alle zwei Wochen | Deutlicher Hinweis vor der Wahl und beim Ablauf (Abschnitte 5.2 und 8) |
+| Google Drive über die toolwerk-Domain und ein eigenes Projekt-Konto | Kein privates Google-Konto (Abschnitt 7.3) |
+| Nextcloud und Google Drive auch auf dem iPhone, nach den Rechnern | Abschnitt 9, Schritt 9 im Plan |
+| Windows und Linux erst mit dem gemeinsamen Rust-Kern | Keine Zwischenfassungen in C# und Python (Abschnitte 10 und 11) |
 | Kein S3 | Wird nicht weiter betrachtet |
 | Kein Token-Stats-Konto, keine eigene Cloud, keine Telemetrie | Der Abgleich ist ab Werk aus und nutzt nur Speicher, den der Nutzer schon hat |
 
@@ -258,7 +265,7 @@ später erneut, nicht erreichbar.** Texte und Wartezeiten sind damit überall gl
 
 ### 4.3 Ein Speicherort aktiv oder mehrere?
 
-**Vorschlag: genau einer je Rechner.** Alle Rechner eines Nutzers sollten denselben wählen.
+**Entschieden: genau einer je Rechner.** Alle Rechner eines Nutzers sollten denselben wählen.
 
 - Mehrere gleichzeitig brächten keine zusätzlichen Daten, aber mehrere Anmeldungen, Fehlerquellen
   und die Frage, welcher Stand neuer ist.
@@ -377,8 +384,12 @@ Rechner und fragt nach. Sonst könnte ein fremder Rückruf die Daten in ein frem
   kann das nicht beeinflussen, nur darauf hinweisen.
 - **Jeder Token gilt für genau eine Anfrage.** Jede Antwort bringt einen neuen, der alte ist sofort
   ungültig. Laut einem [Erfahrungsbericht][gains] gilt das auch für Fehlerantworten.
-- Ob die zwei Wochen mit jeder Nutzung neu beginnen, steht nicht in der Doku. Davon hängt ab, ob man
-  sich einmal oder **alle zwei Wochen auf jedem Rechner** anmeldet. Das klärt der Probelauf.
+- Ob die zwei Wochen mit jeder Nutzung neu beginnen, steht nicht in der Doku. Geplant wird mit dem
+  ungünstigen Fall: **Neuanmeldung etwa alle zwei Wochen auf jedem Rechner.** iCloud wird auf Windows
+  und Linux trotzdem angeboten (Sven, 17.12.2026). Der Probelauf zeigt, ob es in der Praxis seltener
+  ist; danach richtet sich nur noch der Wortlaut des Hinweises.
+- **Hinweis:** Vor der Wahl steht der Satz aus Abschnitt 8.2. Zwei Tage vor dem Ablauf und danach
+  steht „Bei iCloud neu anmelden“ in den Einstellungen und auf der Seite „Verbrauch“.
 
 Daraus folgt für die App: Anfragen streng nacheinander, unter Linux mit einer Sperre über GTK und
 Plasma hinweg. Jeden neuen Token sofort speichern, bevor die Antwort verarbeitet wird. Geht eine
@@ -398,7 +409,7 @@ Antwort unterwegs verloren, ist die Anmeldung vermutlich weg. Dann keine Wiederh
 
 ### 5.4 Risiken
 
-- **Häufiges Neuanmelden,** siehe oben. Das größte Risiko für den Alltag.
+- **Häufiges Neuanmelden,** siehe oben. Bewusst in Kauf genommen, mit Hinweis.
 - **Alte Dokumentation:** Die Referenz liegt in Apples Archiv, die Seite zur Anmeldung ist von 2016.
   Der Dienst läuft, aber Änderungen kündigt Apple womöglich nicht an.
 - **Erweiterter Datenschutz:** Wer ihn für iCloud eingeschaltet hat, hat den Webzugriff auf iCloud ab
@@ -502,7 +513,9 @@ das Refresh-Token wird gespeichert.
   sensibel ([Google][gverify]).
 - Damit Name und Logo im Anmeldefenster stehen, verlangt Google eine **Markenprüfung**, nach eigener
   Angabe meist in zwei bis drei Werktagen. Nötig sind eine Startseite auf einer eigenen, bestätigten
-  Domain und eine Datenschutzerklärung. Ob `toolwerk.github.io` als eigene Domain durchgeht, ist offen.
+  Domain und eine Datenschutzerklärung. Beides kommt auf die **toolwerk-Domain**.
+- Das Google-Projekt gehört einem **eigenen Projekt-Konto**, keinem privaten (Sven, 17.12.2026). So
+  hängt der Speicherort nicht an einer Person, und die Zugangsdaten lassen sich weitergeben.
 - Das Google-Projekt muss **veröffentlicht** sein. Im Testmodus sind nur 100 eingetragene Nutzer
   erlaubt, und Refresh-Tokens verfallen nach sieben Tagen.
 
@@ -557,7 +570,7 @@ erst nach freigegebenem Entwurf.
 | Speicherort | Knopf | Möglich, sobald | Danach |
 |---|---|---|---|
 | iCloud, Mac | „Verbinden“ | iCloud im System angemeldet ist und der Build iCloud enthält | Sofort verbunden |
-| iCloud, Windows und Linux | „Bei Apple anmelden“ | gewählt. Satz darüber: „Auf Apples Seite „Angemeldet bleiben“ ankreuzen.“ | Browser, dann Bestätigung in der App |
+| iCloud, Windows und Linux | „Bei Apple anmelden“ | gewählt. Satz darüber: „Etwa alle zwei Wochen neu anmelden. Auf Apples Seite „Angemeldet bleiben“ ankreuzen.“ | Browser, dann Bestätigung in der App |
 | Nextcloud | „Im Browser anmelden“, von Hand „Verbinden“ | der Server eingetragen ist, von Hand alle drei Felder | Browser bzw. sofort |
 | Google Drive | „Bei Google anmelden“ | gewählt | Browser, dann verbunden |
 
@@ -571,8 +584,8 @@ erst nach freigegebenem Entwurf.
 
 - Eine Zeile „Nextcloud · cloud.example.de · vor 4 Min.“ mit „Jetzt abgleichen“, „Ändern“ und
   „Trennen“, bei Fehlern der passende Satz und „Neu anmelden“.
-- Läuft die iCloud-Anmeldung auf Windows oder Linux ab, steht das auch klein auf der Seite
-  „Verbrauch“. Sonst merkt es niemand.
+- Läuft die iCloud-Anmeldung auf Windows oder Linux ab, steht das zwei Tage vorher und danach auch
+  klein auf der Seite „Verbrauch“. Sonst merkt es niemand.
 - Darunter die **Rechner**: Name, System, Alter des Stands, bei fremden Rechnern „Entfernen“.
 - **„Trennen“** löscht die gespeicherte Anmeldung. Die Rückfrage hat eine Checkbox „Daten dieses
   Rechners dort löschen“, nicht angehakt.
@@ -582,10 +595,12 @@ Linux hat noch keine Einstellungsseite. Sie ist Teil von mahype/token-stats#29 u
 
 ## 9. iPhone
 
-Das iPhone liest zunächst nur iCloud. Wer alle Rechner mit iCloud verbindet, sieht dort auch Windows
-und Linux. Für Nextcloud und Google Drive braucht die iOS-App eine eigene Anmeldung und die beiden
-Module in Swift. Ohne diesen Schritt sind die drei Speicherorte auf dem iPhone **nicht**
-gleichwertig, darum steht er als eigener Punkt im Plan.
+Nextcloud und Google Drive kommen auch auf das iPhone, aber **nach den Rechnern** (Sven,
+17.12.2026). Bis dahin liest das iPhone nur iCloud. Wer alle Rechner mit iCloud verbindet, sieht
+dort auch Windows und Linux.
+
+Die iOS-App braucht dafür eine eigene Anmeldung je Speicherort und die beiden Module in Swift, weil
+sie den Rust-Kern nicht nutzt. Auch auf dem iPhone ist genau ein Speicherort aktiv.
 
 ## 10. Einordnung zum Rust-Kern
 
@@ -604,31 +619,34 @@ Begonnen ist er noch nicht. Für den Abgleich heißt das:
   zurück, damit sie gespeichert sind, bevor es weitergeht.
 - Das iPhone nutzt den Kern laut #31 nicht. **Format und Rechenweg gibt es darum zweimal,** in Rust
   und in `TokenStatsCore` (Swift). Gemeinsame Testdaten (#24) halten beide gleich.
-- **Reihenfolge (Empfehlung):** Zuordnung, Format und CloudKit zuerst in Swift, weil Mac und iPhone
-  sie in jedem Fall brauchen. Die drei Netzmodule einmal im Kern nach #25 und #26. Ohne Kern wären es
-  bis zu neun Fassungen: drei Speicherorte in Swift, C# und Python.
+- **Reihenfolge (entschieden):** Zuordnung, Format und CloudKit zuerst in Swift, weil Mac und iPhone
+  sie in jedem Fall brauchen. Windows und Linux bekommen den Abgleich erst mit dem Kern, nach #25 und
+  #26. Die drei Netzmodule entstehen dort einmal; Zwischenfassungen in C# und Python gibt es nicht.
+- Der Mac nutzt für Nextcloud und Google Drive dieselben Module aus dem Kern. Bis dahin gleicht er
+  nur über iCloud ab.
 
 ## 11. Umsetzung und Tests
 
 ### 11.1 Schritte
 
 Jeder Schritt ist ein eigenes Issue, angelegt erst nach Svens OK. Die Reihenfolge der Speicherorte
-folgt der Technik und ist keine Rangfolge.
+folgt der Technik und ist keine Rangfolge. Die Schritte 0 bis 4 können sofort beginnen, 5 bis 8
+hängen am Rust-Kern.
 
 | # | Schritt | Plattform | Ergebnis |
 |---|---|---|---|
 | 0a | Logs auf Windows, Linux und mit zwei Codex-Konten prüfen | alle | Abschnitt 2.2 bestätigt oder korrigiert |
-| 0b | **Probelauf iCloud im Web:** Rückruf, Dauer der Anmeldung über drei Wochen, verlorene Antwort, Erweiterter Datenschutz | Windows, Linux | Entscheidung, ob der Weg im Alltag trägt |
-| 0c | Google-Projekt, Startseite, Datenschutzerklärung, Markenprüfung | Sven | Anmeldung mit Name und Logo |
+| 0b | **Probelauf iCloud im Web:** Rückruf, Dauer der Anmeldung über drei Wochen, verlorene Antwort, Erweiterter Datenschutz | Windows, Linux | Technische Einzelheiten und Wortlaut des Hinweises. Angeboten wird der Weg in jedem Fall |
+| 0c | Eigenes Projekt-Konto bei Google, Projekt, Startseite und Datenschutzerklärung auf der toolwerk-Domain, Markenprüfung | Sven | Anmeldung mit Name und Logo |
 | 1 | Entwurf „Verbrauch pro Konto“ und „Abgleich“ | Designer | Freigabe durch Sven |
 | 2 | Kontozuordnung, Schema 3 ohne Verlust alter Tage | Mac | Verbrauch je Konto auf einem Rechner, schon ohne Abgleich nützlich |
 | 3 | Format, Zusammenrechnen, Ordnerzugriff, Testdaten | Mac (`TokenStatsCore`) | Grundlage für alle Speicherorte |
 | 4 | iCloud: Feld `usage`, Macs lesen sich gegenseitig, Summen je Konto | Mac, iPhone | Ersetzt „Alle Macs“, behebt die Schwächen aus 2.1 |
-| 5 | Zuordnung, Format, Zusammenrechnen | Rust-Kern | Grundlage für Windows und Linux |
+| 5 | Zuordnung, Format, Zusammenrechnen | Rust-Kern (nach #25, #26) | Grundlage für Windows und Linux |
 | 6 | Module Nextcloud, Google Drive, CloudKit Web Services | Rust-Kern | Je Modul ein Issue |
 | 7 | Einstellungsseite und Anmeldung | Mac, Windows | Speicherort frei wählbar |
 | 8 | Einstellungsseite und Anmeldung | Linux (GTK, Plasma) | Alle drei Systeme |
-| 9 | Nextcloud und Google Drive | iPhone | Gleichstand auch auf iOS |
+| 9 | Nextcloud und Google Drive | iPhone, nach den Schritten 7 und 8 | Gleichstand auch auf iOS |
 | 10 | Sync-Ordner freischalten (optional) | Mac, Windows, Linux | Syncthing und andere |
 
 Mit der Umsetzung ändern sich auch SPEC §1 („keine Cloud“), §6 („Verbrauch je Anbieter, nicht je
@@ -655,18 +673,29 @@ der Nutzer selbst wählt.
 - **Geräte:** Mac, Windows und Linux gemeinsam an jedem Speicherort, Rechner einen Tag aus, Netz weg.
 - Testdaten und Bilder nur mit erfundenen Werten (`DemoData`, `DemoAccounts`).
 
-## 12. Offene Fragen an Sven
+## 12. Entscheidungen und offene Fragen
+
+Die Nummern sind die der ersten Fassung.
+
+### 12.1 Entschieden (Sven, 17.12.2026)
+
+| # | Frage | Entscheidung |
+|---|---|---|
+| 1 | Genau ein aktiver Speicherort je Rechner, plus die iPhone-Übertragung auf dem Mac? | Ja, genau einer |
+| 2 | iCloud auf Windows und Linux anbieten, auch wenn man sich alle zwei Wochen neu anmelden muss? | Ja, mit deutlichem Hinweis |
+| 5 | Domain und Google-Konto für Google Drive? | toolwerk-Domain und eigenes Projekt-Konto, kein privates |
+| 7 | Nextcloud und Google Drive auch auf das iPhone? | Ja, nach den Rechnern |
+| 8 | Netzmodule erst mit dem Rust-Kern? | Ja, Windows und Linux kommen erst mit dem Kern |
+
+Keine der übrigen Fragen ist damit schon beantwortet.
+
+### 12.2 Noch offen
 
 | # | Frage | Empfehlung |
 |---|---|---|
-| 1 | Genau ein aktiver Speicherort je Rechner, plus die iPhone-Übertragung auf dem Mac? | Ja |
-| 2 | Wenn der Probelauf zeigt, dass man sich für iCloud auf Windows und Linux alle zwei Wochen neu anmelden muss: trotzdem anbieten? | Ja, mit klarem Hinweis vor der Wahl |
-| 3 | Rückruf von Apple über ein eigenes App-Schema oder über eine Weiterleitungsseite bei GitHub Pages? | App-Schema |
+| 3 | Rückruf von Apple über ein eigenes App-Schema oder über eine Weiterleitungsseite? | App-Schema |
 | 4 | Google Drive mit verstecktem App-Ordner (`drive.appdata`) statt sichtbarem Ordner (`drive.file`)? | Versteckt |
-| 5 | Unter welcher eigenen Domain sollen Startseite und Datenschutzerklärung für Googles Markenprüfung stehen, und welches Google-Konto führt das Projekt? | Domain von toolwerk, kein privates Konto |
 | 6 | Nextcloud zuerst mit Anmeldung im Browser, das App-Passwort von Hand nur als Ausweichweg? | Ja |
-| 7 | Sollen Nextcloud und Google Drive auch auf das iPhone? | Ja, als eigener Schritt nach den Rechnern |
-| 8 | Sollen die Netzmodule auf den Rust-Kern warten? | Ja; Schritte 0 bis 4 können sofort beginnen |
 | 9 | Sollen später auch die **Limits** abgeglichen werden, damit das iPhone Konten sieht, die nur unter Windows oder Linux angemeldet sind? | Ja, aber erst nach dem Verbrauch |
 | 10 | Kontoleiste auch auf „Verbrauch“, obwohl sie bisher bewusst nur auf „Limits“ steht? | Ja, mit „Alle Konten“ als Vorgabe |
 | 11 | Reichen 92 Tage im Stand, oder ist ein Jahresrückblick geplant? | 92 Tage |
