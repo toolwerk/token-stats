@@ -38,6 +38,16 @@ struct AccountSource: Sendable, Equatable {
             case .manual: "von Hand"
             }
         }
+
+        /// Herkunft als ruhiger Text rechts in der Kontozeile der Einstellungen
+        /// (Designer-Entwurf „Einstellungen aufräumen“, 17.12.2026).
+        var settingsLabel: String {
+            switch self {
+            case .standard: "Standard"
+            case .detected: "Automatisch gefunden"
+            case .manual: "Von Hand"
+            }
+        }
     }
 
     /// Höchstlänge einer eigenen Bezeichnung (Sven, 27.11.2026): passt in jeder Widget-Größe

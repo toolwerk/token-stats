@@ -290,4 +290,12 @@ import TokenStatsCore
             == "Ordner nicht gefunden. Das Konto steht grau im Menü. Ist das Laufwerk eingehängt, wird es wieder abgefragt.")
         #expect(UsageStore.missingFolderHint(hidden: true) == "Ordner nicht gefunden.", "„ausgeblendet“ steht schon darüber")
     }
+
+    @Test func settingsShortTexts() {
+        #expect(UsageStore.missingFolderShort(hidden: false) == "Ordner nicht gefunden. Laufwerk nicht eingehängt?")
+        #expect(UsageStore.missingFolderShort(hidden: true) == "Ordner nicht gefunden.")
+        #expect(AccountSource.Origin.standard.settingsLabel == "Standard")
+        #expect(AccountSource.Origin.detected.settingsLabel == "Automatisch gefunden")
+        #expect(AccountSource.Origin.manual.settingsLabel == "Von Hand")
+    }
 }
