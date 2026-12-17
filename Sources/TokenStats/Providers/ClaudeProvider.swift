@@ -26,6 +26,9 @@ struct ClaudeProvider: UsageProvider {
         var source = AccountSource(folder: folder, origin: folder == nil ? .standard : origin)
         if let account = Self.readAccount(Self.globalConfig(folder)) {
             source.identity = account.uuid
+            source.usageKey = account.uuid.flatMap {
+                UsageAccountKey.claude(accountUuid: $0, organizationUuid: account.organization)
+            }
             source.email = account.email
             source.name = account.name
         }
@@ -152,6 +155,7 @@ struct ClaudeProvider: UsageProvider {
 
     struct Account: Equatable {
         var uuid: String?
+        var organization: String? = nil
         var email: String?
         var name: String?
     }
@@ -168,7 +172,8 @@ struct ClaudeProvider: UsageProvider {
         func text(_ key: String) -> String? {
             (account[key] as? String).flatMap { $0.isEmpty ? nil : $0 }
         }
-        return Account(uuid: text("accountUuid"), email: text("emailAddress"), name: text("displayName"))
+        return Account(uuid: text("accountUuid"), organization: text("organizationUuid"),
+                       email: text("emailAddress"), name: text("displayName"))
     }
 
     // MARK: Antwort

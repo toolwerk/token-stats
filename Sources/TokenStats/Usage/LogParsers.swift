@@ -8,6 +8,8 @@ struct UsageEvent: Equatable, Sendable {
     var counts: TokenCounts
     /// Schlüssel für die globale Deduplizierung, `nil` = nicht deduplizieren.
     var dedupKey: String?
+    /// Kontoschlüssel (`UsageAccountKey`); setzt der Ledger, `nil` = nicht zugeordnet.
+    var account: String? = nil
 }
 
 /// Claude Code: `~/.claude/projects/**/*.jsonl`, eine Zeile je Inhaltsblock.
@@ -38,6 +40,33 @@ enum ClaudeLogParser {
         var timestamp: String?
         var requestId: String?
         var message: Message?
+    }
+
+    /// Lesestand je Datei: das Konto der letzten `session-owner`-Zeile (Konzept
+    /// „Geräteabgleich“ §2.3). Gespeichert wird nur der Hash, nie die Kennung.
+    struct FileState: Codable, Equatable {
+        var account: String?
+    }
+
+    static let ownerMarker = Data(#""session-owner""#.utf8)
+    static let maxOwnerLine = 4096
+
+    private struct OwnerLine: Decodable {
+        var type: String?
+        var accountUuid: String?
+        var organizationUuid: String?
+    }
+
+    /// Seit Claude Code 2.1.319 (November 2026) steht in jeder Sitzungsdatei, für welches
+    /// Konto sie läuft: `{"type":"session-owner","accountUuid":…,"organizationUuid":…}`.
+    /// Undokumentiert – fehlt die Zeile, greift die Zuordnung über Elternsitzung oder Ordner.
+    static func owner(_ line: Data) -> String? {
+        // Die Zeile ist kurz; lange Zeilen (Antworten, Tool-Ausgaben) nicht erst durchsuchen.
+        guard line.count <= maxOwnerLine, line.range(of: ownerMarker) != nil,
+              let decoded = try? JSONDecoder().decode(OwnerLine.self, from: line),
+              decoded.type == "session-owner", let account = decoded.accountUuid
+        else { return nil }
+        return UsageAccountKey.claude(accountUuid: account, organizationUuid: decoded.organizationUuid)
     }
 
     static func parse(_ line: Data) -> UsageEvent? {
@@ -71,12 +100,14 @@ enum ClaudeLogParser {
 /// `token_count`-Ereignisse tragen kumulierte Summen; gezählt wird die Differenz
 /// zum vorherigen Stand derselben Datei – robust gegen wiederholte Ereignisse.
 enum CodexLogParser {
-    static let markers = [Data(#""token_count""#.utf8), Data(#""turn_context""#.utf8)]
+    static let markers = [Data(#""token_count""#.utf8), Data(#""turn_context""#.utf8), Data(#""session_meta""#.utf8)]
 
     /// Zustand je Datei, wird mit dem Lese-Offset gespeichert.
     struct FileState: Codable, Equatable {
         var model: String?
         var lastTotal: Totals?
+        /// Kontoschlüssel aus `session_meta.creator_account_id`, nur als Hash.
+        var account: String?
     }
 
     struct Totals: Codable, Equatable {
@@ -104,6 +135,7 @@ enum CodexLogParser {
             var type: String?
             var model: String?
             var info: Info?
+            var creator_account_id: String?
         }
         var type: String?
         var timestamp: String?
@@ -116,6 +148,11 @@ enum CodexLogParser {
               let payload = decoded.payload
         else { return nil }
 
+        if decoded.type == "session_meta" {
+            // Erste Zeile jeder Sitzung; nennt das Konto, unter dem Codex lief (undokumentiert).
+            if let id = payload.creator_account_id, let key = UsageAccountKey.codex(accountID: id) { state.account = key }
+            return nil
+        }
         if decoded.type == "turn_context" {
             if let model = payload.model, !model.isEmpty { state.model = model }
             return nil
