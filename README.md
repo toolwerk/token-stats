@@ -239,9 +239,9 @@ zwischendurch schlafen kann.
 
 - Einschalten: Mac → Einstellungen → **iPhone → „Stand nach iCloud übertragen“**. Standard
   ist aus; ohne iPhone bleibt es bei „keine Cloud“.
-- Die Mac-App braucht dafür einen Build mit iCloud-Berechtigung (`make build ICLOUD=1`,
-  verlangt ein Provisioning-Profil – siehe [Entwicklung](#entwicklung)). Ohne sie ist der
-  Schalter ausgegraut.
+- Release-Builds tragen die iCloud-Berechtigung (ab der nächsten Version nach 0.5.0). Eigene
+  Debug-Builds nur mit `make build ICLOUD=1` und passendem Profil (siehe
+  [Entwicklung](#entwicklung)); ohne Berechtigung ist der Schalter ausgegraut.
 - Die iOS-App kommt nur über TestFlight oder den App Store aufs Gerät; ein Build aus
   Xcode mit eigenem Team geht für das eigene iPhone.
 - Widgets auf iOS: Homescreen klein, mittel, groß wie auf dem Mac; Sperrbildschirm rund
@@ -339,7 +339,8 @@ Gesamt-Tokenzahl würde in die Irre führen.
 | `make publish` | Tag, GitHub-Release und Eintrag im Update-Feed für dieses DMG |
 | `make screenshots` | die Bilder dieser README nach `screenshots/` rendern (außer Einstellungen, siehe [CLAUDE.md](CLAUDE.md)) |
 | `make ios` · `make ios-run` | iOS-App für den Simulator bauen bzw. dort mit Demo-Werten starten (`SIMULATOR="iPhone 16"` wählt das Gerät) |
-| `make build ICLOUD=1` · `make release ICLOUD=1` | Mac-App mit iCloud-Berechtigung (verlangt ein Provisioning-Profil mit iCloud; für Developer ID `PROVISIONING_PROFILE_SPECIFIER` mitgeben) |
+| `make release` · `make release ICLOUD=0` | Release mit bzw. ohne iCloud-Berechtigung (Standard: mit; braucht das Developer-ID-Profil, siehe [CLAUDE.md](CLAUDE.md)) |
+| `make build ICLOUD=1` | Debug-Build mit iCloud (verlangt ein Development-Profil mit iCloud für `de.mahype.TokenStats.debug`, Name über `PROVISIONING_PROFILE_SPECIFIER`) |
 | `swift build` in `Packages/TokenStatsCore` | nur den gemeinsamen Kern bauen |
 | `make core-test` | Tests des gemeinsamen Kerns (Neuladen und Timeline der Widgets), läuft auch nur mit den Command Line Tools |
 | `Scripts/update-pricing.sh` | Preistabelle aus LiteLLM aktualisieren |

@@ -9,11 +9,19 @@ DMG := $(BUILD_DIR)/Token-Stats-$(VERSION).dmg
 
 .PHONY: project build test core-test run screenshots release publish clean ios ios-run
 
-# iCloud-Übertragung an die iOS-App (Issue #11) nur auf Wunsch: `make build ICLOUD=1` nimmt die
-# Entitlements mit iCloud-Container. Das verlangt ein Provisioning-Profil (für Developer ID eines
-# mit iCloud-Capability, PROVISIONING_PROFILE_SPECIFIER setzen); ohne Profil bricht Xcode ab.
+# iCloud-Übertragung an die iOS-App (Issue #11). Die Entitlements mit iCloud-Container verlangen
+# ein Provisioning-Profil, darum gelten sie nur für die App, nicht für die Widget-Erweiterung:
+# - `make release` baut immer mit iCloud: Scripts/embed-icloud.sh bettet das Developer-ID-Profil
+#   ICLOUD_PROFILE ein und signiert die App mit iCloud-Entitlements neu (Profil anlegen: CLAUDE.md).
+#   `ICLOUD=0` baut ohne.
+# - `make build` nur mit `ICLOUD=1`; dazu braucht der Debug-Build (Bundle-ID …debug) ein
+#   Development-Profil mit iCloud, Name über PROVISIONING_PROFILE_SPECIFIER (TOKENSTATS_APP_* in
+#   project.yml).
 ICLOUD ?=
-ICLOUD_SIGNING := $(if $(ICLOUD),CODE_SIGN_ENTITLEMENTS=Config/TokenStats-iCloud.entitlements,)
+ICLOUD_PROFILE ?= Mac Team Direct Provisioning Profile: de.mahype.TokenStats
+ICLOUD_SIGNING := $(if $(filter-out 0,$(ICLOUD)),TOKENSTATS_APP_ENTITLEMENTS=Config/TokenStats-iCloud.entitlements \
+	$(if $(PROVISIONING_PROFILE_SPECIFIER),TOKENSTATS_APP_PROFILE="$(PROVISIONING_PROFILE_SPECIFIER)",),)
+RELEASE_ICLOUD := $(if $(filter 0,$(ICLOUD)),,1)
 
 project:
 	xcodegen generate --quiet
@@ -82,8 +90,9 @@ release: project
 	xcodebuild -project TokenStats.xcodeproj -scheme TokenStats -configuration Release \
 		-destination 'generic/platform=macOS' -derivedDataPath $(BUILD_DIR) -quiet build \
 		CODE_SIGN_IDENTITY="$(SIGN_IDENTITY)" DEVELOPMENT_TEAM=$(TEAM_ID) \
-		OTHER_CODE_SIGN_FLAGS=--timestamp CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO $(ICLOUD_SIGNING)
+		OTHER_CODE_SIGN_FLAGS=--timestamp CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO
 	Scripts/sign-sparkle.sh "$(RELEASE_APP)" "$(SIGN_IDENTITY)"
+	$(if $(RELEASE_ICLOUD),Scripts/embed-icloud.sh "$(RELEASE_APP)" "$(SIGN_IDENTITY)" "$(ICLOUD_PROFILE)" $(TEAM_ID))
 	codesign --verify --strict --deep "$(RELEASE_APP)"
 	Scripts/make-dmg.sh "$(RELEASE_APP)" "$(DMG)"
 	codesign --sign "$(SIGN_IDENTITY)" --timestamp "$(DMG)"
