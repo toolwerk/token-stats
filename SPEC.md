@@ -750,11 +750,16 @@ selbst und fragt keinen Anbieter ab – es hat weder Zugangsdaten noch Logs.
   baut ohne. `make build ICLOUD=1` braucht ein Development-Profil für die Debug-Kennung.
   Die Entitlements der App sind eingecheckt und über `TOKENSTATS_APP_ENTITLEMENTS` nur für
   die App umschaltbar, die Widget-Erweiterung behält ihre.
+  Entschieden 17.12.2026: Es bleibt bei diesem Skript, kein von Hand angelegtes Profil im
+  Portal (das wäre der Weg über die normale Xcode-Signierung).
 - **CloudKit-Umgebung:** Developer-ID-Apps sprechen immer **Production** an. Production legt
   keine Record-Typen beim ersten Schreiben an; das Schema (`Config/CloudKit-Schema.ckdb`,
   Record-Typ `Snapshot`) muss in Development stehen und nach Production übernommen sein,
   bevor ein Release-Mac schreiben kann. Development-Builds (iOS aus Xcode) nutzen
-  Development, TestFlight und App Store Production.
+  Development, TestFlight und App Store Production. Entschieden 17.12.2026: `Snapshot` geht nach
+  Production, sobald es in Development steht und dort getestet ist. Die Übernahme geschieht
+  im CloudKit-Dashboard („Deploy Schema Changes…“); `cktool` kann das Schema nur in
+  Development einspielen und prüfen.
 - **App:** Target `TokenStatsiOS` aus `TokenStatsCore`, TabView „Limits“ (Abschnitt je
   Mac, darin je Anbieter Kopf, Meter mit Pace-Marke, Extras) und „Verbrauch“ (Zeitraum,
   Anbieter, „Alle Macs“ zusammengerechnet plus Abschnitt je Mac, Tagesdiagramm, Modelle).
