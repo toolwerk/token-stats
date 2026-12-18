@@ -47,6 +47,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         #if DEBUG
         // Für Screenshots: Demo-Werte statt Abfrage und Logs, Einstellungen gleich offen.
+        if let directory = ProcessInfo.processInfo.environment["TOKENSTATS_SETTINGS_SHOTS"] {
+            Screenshots(store: store, consumption: consumption, settings: settings).showDemo()
+            SettingsScreenshots(settings: settings, store: store, consumption: consumption, updater: updater)
+                .run(into: URL(filePath: directory))
+            return
+        }
         if ProcessInfo.processInfo.environment["TOKENSTATS_OPEN_SETTINGS"] != nil {
             Screenshots(store: store, consumption: consumption, settings: settings).showDemo()
             observeIcon()
