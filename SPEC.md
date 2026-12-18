@@ -519,8 +519,9 @@ Konten über denselben Stand automatisch als eigene Abschnitte.
 **Windows und Linux.** Der Windows-Port setzt dasselbe Modell um: Erkennung von
 `%USERPROFILE%\.claude-*`/`.codex-*`, Ordner in den Einstellungen, gleiche Kennungen
 (Hash über den Windows-Pfad), Tabs, Abschnitt „Konten“, Verbrauch über alle Konten. Die
-Zugangsdaten liegen dort nur in `<ordner>\.credentials.json`. Die Linux-Widgets (nur
-Claude) erkennen `~/.claude-*`, den Ordner aus `CLAUDE_CONFIG_DIR` und Ordner aus
+Zugangsdaten liegen dort nur in `<ordner>\.credentials.json`. Die Linux-Widgets erkennen für Codex
+`~/.codex-*`, `CODEX_HOME` und `TOKENSTATS_CODEX_DIRS`, für Claude
+`~/.claude-*`, den Ordner aus `CLAUDE_CONFIG_DIR` und Ordner aus
 `TOKENSTATS_CLAUDE_DIRS` (durch `:` getrennt), weil sie keine Einstellungsseite haben.
 Aufbau wie auf dem Mac: fester Eintrag „Claude“, darunter auf „Limits“ die umbrechende
 Kontoleiste (GTK `Gtk.FlowBox`, Plasma `Flow` statt einer `TabBar`, die die Breite aufteilt
