@@ -2,7 +2,7 @@
 
 [![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black.svg?logo=apple)](#voraussetzungen)
 [![Windows 10/11](https://img.shields.io/badge/Windows-10%2F11-0078D4.svg?logo=windows&logoColor=white)](#windows)
-[![Linux: in Arbeit](https://img.shields.io/badge/Linux-in%20Arbeit-orange.svg?logo=linux&logoColor=white)](#linux-in-arbeit)
+[![Linux: Plasma 6 und GTK3](https://img.shields.io/badge/Linux-Plasma%206%20%7C%20GTK3-blue.svg?logo=linux&logoColor=white)](#linux)
 [![Swift 6](https://img.shields.io/badge/Swift-6-F05138.svg?logo=swift&logoColor=white)](https://www.swift.org)
 [![SwiftUI](https://img.shields.io/badge/UI-SwiftUI-0A84FF.svg)](https://developer.apple.com/xcode/swiftui/)
 [![Release](https://img.shields.io/github/v/release/toolwerk/token-stats?label=release&color=blue)](https://github.com/toolwerk/token-stats/releases/latest)
@@ -14,7 +14,7 @@
 [![Keine Abhängigkeiten](https://img.shields.io/badge/Abh%C3%A4ngigkeiten-keine-brightgreen.svg)](#voraussetzungen)
 [![Lizenz: MIT](https://img.shields.io/badge/Lizenz-MIT-blue.svg)](LICENSE)
 
-Menüleisten- bzw. Tray-App für macOS und Windows (Linux in Arbeit), die die Kontingente
+Menüleisten- bzw. Tray-App für macOS, Windows und Linux, die die Kontingente
 deiner KI-Coding-Abos anzeigt:
 Session-Fenster, Wochenlimit, Modell-Limits und Extra-Verbrauch von Claude Code,
 Codex, Antigravity (Google) und Ollama Cloud. Dazu eine Verbrauchsseite mit Tokenzahlen je Tag und Modell und dem
@@ -215,16 +215,18 @@ Tray-App für Windows 10/11 (nativ ARM64, auch x64) in [`windows/`](windows/READ
 gleiche Datenquellen und Rechnung, gebaut mit .NET 10. Die Bauanleitung
 steht dort.
 
-### Linux (in Arbeit)
-
-Noch nicht veröffentlicht: ein Plasma-6-Widget und ein GTK-Tray-Widget sind in
-Entwicklung ([PR #14](https://github.com/mahype/token-stats/pull/14)). Sobald sie
-gemergt sind, steht Linux hier gleichrangig neben macOS und Windows.
-
 ### Linux
 
-Tray-Widgets für Linux (natives Plasma-6-Widget und eine GTK3-Variante für andere Desktops, nur Claude Code)
-liegen in [`linux/`](linux/README.md) – gleiche Datenquellen, Rechnung und Preistabelle.
+Beide [Linux-Widgets](linux/README.md) unterstützen Claude Code und Codex mit mehreren
+Konten sowie Antigravity über die CLI `agy` (Gemini-Limits für fünf Stunden und die Woche).
+
+Für ein Update auf den neuesten Entwicklungsstand führe im Repository auf `main`
+`git pull --ff-only` aus. Wähle dann wie bei der Erstinstallation dein Widget:
+
+- **[KDE Plasma 6](linux/plasma/README.md#install)** – `linux/plasma/install.sh` ausführen.
+  Falls Plasma noch die alte Version anzeigt, melde dich ab und wieder an.
+- **[GTK3](linux/gtk/README.md#install-and-run)** – die laufende Instanz beenden und
+  `python3 linux/gtk/tokenstats.py` aus dem Repository starten.
 
 ## iPhone und iPad
 

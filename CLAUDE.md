@@ -71,7 +71,10 @@ ihre Views selbst zeichnet. Ausnahme Einstellungen: Offscreen zeichnet AppKit di
 grau, darum echt aufnehmen – App mit `TOKENSTATS_OPEN_SETTINGS=1` starten (Demo-Werte,
 keine Abfrage, öffnet das Fenster; nur Debug), Fenster-ID per `CGWindowListCopyWindowInfo` holen,
 `screencapture -x -o -l <id>`, je einmal im hellen und dunklen Modus. Braucht die
-Freigabe „Bildschirmaufnahme“ für das Terminal.
+Freigabe „Bildschirmaufnahme“ für das Terminal. Ohne Bildschirm (gesperrt): `TOKENSTATS_SETTINGS_SHOTS=<ordner>` mit
+`TOKENSTATS_DEMO_ACCOUNTS=invalid` rendert die Einstellungen offscreen in voller Höhe, dazu
+Popover- und Menüinhalte (`popover-*`, `menue-*`), mit `TOKENSTATS_DEMO_EDIT` auch
+`bezeichnung-bearbeiten`; Schalter und Checkboxen sind dort grau (nur Debug).
 
 Mehrere Konten (SPEC §6): `TOKENSTATS_DEMO_ACCOUNTS=1` (nur Debug) ersetzt die echte
 Kontoerkennung durch erfundene Konten aus `DemoAccounts` (TokenStatsCore) – für

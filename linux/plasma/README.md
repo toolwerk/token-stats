@@ -1,12 +1,12 @@
 # Token Stats for KDE Plasma 6
 
 Native Plasma widget (QML + a small Python backend). Same idea as the macOS and Windows apps:
-Claude Code limits with a pace mark, plus token usage per day and model with the API comparison
+Usage limits with a pace mark, plus token usage per day and model with the API comparison
 value. Being a real applet, Plasma positions the popup above the tray icon and highlights the
 icon while it is open, like the clipboard or Bluetooth popups. Colours follow the Plasma theme.
 
-**Scope:** Claude Code only (no Codex, Antigravity or Ollama yet). Needs Plasma 6, `python3`
-and `rsync`. Same data sources as the other versions:
+**Scope:** Claude Code and Codex (multiple accounts), plus Antigravity limits via `agy`.
+Needs Plasma 6, `python3` and `rsync`. Claude Code data sources:
 
 - Limits: `GET https://api.anthropic.com/api/oauth/usage` with the login from
   `~/.claude/.credentials.json` (read only, the token is never refreshed or written); further

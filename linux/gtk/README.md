@@ -1,12 +1,12 @@
 # Token Stats for Linux (GTK, any desktop)
 
 Generic tray widget for Linux. On KDE Plasma use the [native widget](../plasma/) instead.
-Same idea as the macOS and Windows apps: Claude Code limits with a
+Same idea as the macOS and Windows apps: usage limits with a
 pace mark, plus token usage per day and model with the API comparison value. Written in
-Python/GTK3, a single file.
+Python/GTK3 with a shared provider module.
 
-**Scope:** Claude Code only (no Codex, Antigravity or Ollama yet). Tested on KDE Plasma 6 on
-Wayland only; the notes on other desktops in the README one level up are expectations, not test results. Same data sources as the other versions:
+**Scope:** Claude Code and Codex (multiple accounts), plus Antigravity limits via `agy`.
+Tested on KDE Plasma 6 on Wayland only; the notes on other desktops in the README one level up are expectations, not test results. Claude Code data sources:
 
 - Limits: `GET https://api.anthropic.com/api/oauth/usage` with the login from
   `~/.claude/.credentials.json` (read only, the token is never refreshed or written); further

@@ -155,11 +155,22 @@ Eigenes Fenster, Abschnitt **Anzeige**:
 - Checkboxen: Zustandsfarbe im Icon verwenden · Eigenes Symbol pro Client ·
   API-Vergleichswert in Geld anzeigen · Bei Anmeldung starten
 
-Weitere Abschnitte: **Konten** (erkannte Konten in Gruppen je Anbieter, beschriftete
-Checkbox „anzeigen“, Bezeichnung über den Stift, Fehler als Satz in der Zeile, Ordner
-hinzufügen und entfernen; §6 „Mehrere Konten je Anbieter“), **Anbieter** (je Client an/aus, Reihenfolge), **Mitteilungen**
-(Schwellen), **Aktualisierung** (Intervall, mindestens 300 s), **Updates** (automatisch
-suchen an/aus, „Jetzt suchen“, installierte Version, letzte Suche).
+Reihenfolge (Designer-Entwurf „Einstellungen aufräumen“, von Sven am 17.12.2026
+freigegeben): **Anzeige**, **Daten** (Stichtag des Abos, Abfrageintervall, mindestens
+300 s), **iPhone** (iCloud), **Updates** (automatisch suchen an/aus, „Jetzt suchen“,
+installierte Version, letzte Suche), dann die Kontenabschnitte **Claude-Konten**,
+**Codex-Konten**, **Weitere Anbieter** (§6). Der Kontenblock wächst mit jedem Konto und
+steht darum am Ende; die kleinen Abschnitte bleiben ohne Scrollen sichtbar. Geplant:
+**Anbieter** (je Client an/aus, Reihenfolge), **Mitteilungen** (Schwellen).
+
+Eine Regel für Texte: Was man zum Bedienen braucht, steht in der Zeile. Hintergrund steht
+wörtlich in einem ⓘ-Popover, ein Zustand als Sekundärzeile (`.primary` mit 64 % Deckkraft,
+≥ 4,5:1 Kontrast; das System-`.secondary` hat hell nur etwa 3,8:1). Fußnoten gibt es nur
+noch bei „Weitere Anbieter“. Anzeige-Optionen sind Checkboxen; „Stand nach iCloud
+übertragen“ und „Automatisch nach Updates suchen“ bleiben Schalter, weil dort etwas den Mac
+verlässt bzw. installiert wird. Ist ein Schalter nicht verfügbar, werden nur Schalter und
+Titel grau, der Grund steht lesbar darunter („Nicht verfügbar: Dieser Build hat keine
+iCloud-Berechtigung.“). Fensterbreite 460 pt.
 
 Die Geld-Anzeige ist abschaltbar, weil Tokenzahlen belastbar sind, der Geldbetrag
 aber eine Modellrechnung ist.
@@ -422,25 +433,33 @@ Eine Zuordnung wäre geraten. Darum:
 - Ausgeblendete Konten fließen weder in Limits noch in Verbrauch ein. Liegen ihre Logs
   in einem geteilten Ordner, zählen sie über das sichtbare Konto trotzdem mit.
 
-**Einstellungen, Abschnitt „Konten“** (Entwurf und Feldplan vom 27.11.2026). Gruppen
-„Claude“, „Codex“, „Weitere Anbieter“. Jede Kontozeile: **beschriftete Checkbox** mit der
-Bezeichnung (Klick auf den Namen schaltet; angehakt = anzeigen; fehlt der Ordner, bleibt sie
-leer und deaktiviert), Herkunfts-Abzeichen
-(„Standard“, „automatisch gefunden“, „von Hand“), darunter E-Mail und Ordner in eigenen
-Zeilen, ungekürzt. Die Bezeichnung ändert man über den **Stift**: Dann steht ein Feld über
-die volle Breite mit „Fertig“ (Enter übernimmt, Esc bricht ab), Platzhalter ist die
-automatische Bezeichnung, darunter „Leer lassen für „arbeit“ (aus der E-Mail). Höchstens 24
-Zeichen.“ – so stehen bei acht Konten nicht acht Textfelder da. Ordner „von Hand“ haben
-„Entfernen“ (Text, auf macOS und Windows gleich). Fehler stehen als Satz in der Zeile
-(siehe Erkennung 4 und 5). Ohne Claude- und Codex-Konto: „Noch kein Konto gefunden“ mit
-Satz und beiden Knöpfen. Je Gruppe „Claude-Ordner hinzufügen …“ bzw. „Codex-Ordner
-hinzufügen …“ (`NSOpenPanel` mit versteckten Dateien); ein neuer Ordner erscheint sofort als
-Zeile, nie stumm verworfen. Antigravity und Ollama: Checkbox und „Eine Quelle je Rechner,
+**Einstellungen, Kontenabschnitte** (Entwurf und Feldplan vom 27.11.2026, aufgeräumt nach
+dem Entwurf vom 17.12.2026). Eigene Abschnitte „Claude-Konten“, „Codex-Konten“, „Weitere
+Anbieter“. Jede Kontozeile: **beschriftete Checkbox** mit der Bezeichnung (Klick auf den
+Namen schaltet; angehakt = anzeigen; fehlt der Ordner, bleibt sie leer und deaktiviert),
+rechts die Herkunft als ruhiger Text („Standard“, „Automatisch gefunden“, „Von Hand“) und
+ein **⋯-Menü** („Bezeichnung ändern …“, „Im Finder zeigen“, bei Ordnern „von Hand“
+„Entfernen“). Darunter eine Sekundärzeile „E-Mail · Ordner“, ungekürzt; passt der Ordner
+nicht mehr in die Zeile, steht er auf einer eigenen (`ViewThatFits`), erst als letzter
+Ausweg wird er in der Mitte gekürzt. Der Tooltip nennt den vollen Pfad. „Bezeichnung ändern
+…“ öffnet ein Feld über die volle Breite mit „Fertig“ (Enter übernimmt, Esc bricht ab),
+Platzhalter ist die automatische Bezeichnung, darunter „Leer lassen für „arbeit“ (aus der
+E-Mail). Höchstens 24 Zeichen.“ – so stehen bei acht Konten nicht acht Textfelder da.
+Fehler stehen als Satz in der Zeile, ohne Hintergrundfläche: „Ordner nicht gefunden.
+Laufwerk nicht eingehängt?“ (rot, der volle Satz im Tooltip), „Keine Anmeldung in diesem
+Ordner.“ (orange) mit „Anmeldebefehl kopieren“ (Befehl im Tooltip und in der
+Zwischenablage). Ein doppelter Ordner ist eine Zeile mit „Doppelt“ und „Selbes Konto wie
+„Privat“, wird nicht doppelt gezeigt.“ Am Ende jedes Abschnitts „Weiteres Konto ⓘ“ mit
+„Ordner hinzufügen …“ (`NSOpenPanel` mit versteckten Dateien); das ⓘ zeigt den Befehl des
+Anbieters (`CLAUDE_CONFIG_DIR=~/.claude-2 claude` bzw. `CODEX_HOME=~/.codex-2 codex`) mit
+Kopieren-Knopf und „Ordner wie ~/.claude-2 findet Token Stats selbst. Ausgeblendete Konten
+werden nicht abgefragt.“ Ein neuer Ordner erscheint sofort als Zeile, nie stumm verworfen.
+Ohne Claude- und Codex-Konto: „Noch kein Konto gefunden“ mit Satz und beiden Knöpfen.
+Antigravity und Ollama: Checkbox, als Fußnote des Abschnitts „Eine Quelle je Rechner,
 keine weiteren Konten möglich.“ Ein ausgeblendetes Konto wird nicht abgefragt, verbraucht
 also kein Rate-Limit. Die Einstellungen wirken sofort. Gespeichert wird in den
 UserDefaults: `accountLabels` (ID → Text), `hiddenAccounts` (IDs), `accountFolders`
-(Anbieter → Pfade). Die übrigen Schalter unter „Anzeige“ bleiben vorerst Schalter (eigener
-Auftrag).
+(Anbieter → Pfade).
 
 **Befehle in Hinweisen** (in »…«) stehen auf allen Plattformen als eigene Zeile in
 Monospace und werden nie abgeschnitten. Umbrochen wird zuerst an Leerzeichen; ist ein Teil
@@ -500,8 +519,9 @@ Konten über denselben Stand automatisch als eigene Abschnitte.
 **Windows und Linux.** Der Windows-Port setzt dasselbe Modell um: Erkennung von
 `%USERPROFILE%\.claude-*`/`.codex-*`, Ordner in den Einstellungen, gleiche Kennungen
 (Hash über den Windows-Pfad), Tabs, Abschnitt „Konten“, Verbrauch über alle Konten. Die
-Zugangsdaten liegen dort nur in `<ordner>\.credentials.json`. Die Linux-Widgets (nur
-Claude) erkennen `~/.claude-*`, den Ordner aus `CLAUDE_CONFIG_DIR` und Ordner aus
+Zugangsdaten liegen dort nur in `<ordner>\.credentials.json`. Die Linux-Widgets erkennen für Codex
+`~/.codex-*`, `CODEX_HOME` und `TOKENSTATS_CODEX_DIRS`, für Claude
+`~/.claude-*`, den Ordner aus `CLAUDE_CONFIG_DIR` und Ordner aus
 `TOKENSTATS_CLAUDE_DIRS` (durch `:` getrennt), weil sie keine Einstellungsseite haben.
 Aufbau wie auf dem Mac: fester Eintrag „Claude“, darunter auf „Limits“ die umbrechende
 Kontoleiste (GTK `Gtk.FlowBox`, Plasma `Flow` statt einer `TabBar`, die die Breite aufteilt
