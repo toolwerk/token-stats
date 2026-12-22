@@ -142,6 +142,12 @@ final class UsageStore {
             : "Ordner nicht gefunden. Das Konto steht grau im Menü. Ist das Laufwerk eingehängt, wird es wieder abgefragt."
     }
 
+    /// Kurzfassung für die Kontozeile der Einstellungen (Entwurf „Einstellungen aufräumen“,
+    /// 17.12.2026). Der volle Satz aus `missingFolderHint` steht im Tooltip der Zeile.
+    nonisolated static func missingFolderShort(hidden: Bool) -> String {
+        hidden ? "Ordner nicht gefunden." : "Ordner nicht gefunden. Laufwerk nicht eingehängt?"
+    }
+
     /// Haken der Checkbox „Anzeigen“: Fehlt der Ordner, bleibt sie leer (Sven, Antwort zu PR #5),
     /// sonst angehakt, solange das Konto nicht ausgeblendet ist.
     func showsAsChecked(_ provider: any UsageProvider) -> Bool {

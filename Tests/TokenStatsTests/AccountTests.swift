@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 import TokenStatsCore
@@ -289,5 +290,37 @@ import TokenStatsCore
         #expect(UsageStore.missingFolderHint(hidden: false)
             == "Ordner nicht gefunden. Das Konto steht grau im Menü. Ist das Laufwerk eingehängt, wird es wieder abgefragt.")
         #expect(UsageStore.missingFolderHint(hidden: true) == "Ordner nicht gefunden.", "„ausgeblendet“ steht schon darüber")
+    }
+
+    @Test func signInCopyPutsCommandOnPasteboard() {
+        let command = SettingsCopy.signInCommand(kind: .claude, folderDisplay: "~/claude-alt")
+        #expect(command == "CLAUDE_CONFIG_DIR=~/claude-alt claude")
+        #expect(SettingsCopy.signInCommand(kind: .codex, folderDisplay: nil) == "CODEX_HOME=~/.codex codex login")
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("de.mahype.TokenStats.tests"))
+        pasteboard.setString("alt", forType: .string)
+        SettingsCopy.copy(command, to: pasteboard)
+        #expect(pasteboard.string(forType: .string) == command)
+        pasteboard.releaseGlobally()
+    }
+
+    @Test func rowMenuHasOnlyEffectiveItems() {
+        func titles(_ origin: AccountSource.Origin, path: String? = "/x", rename: Bool, missing: Bool = false) -> [String] {
+            AccountRowMenu.items(origin: origin, manualPath: path, canRename: rename, missing: missing).map(\.title)
+        }
+        #expect(titles(.detected, rename: true) == ["Bezeichnung ändern …", "Im Finder zeigen"])
+        #expect(titles(.manual, rename: true) == ["Bezeichnung ändern …", "Im Finder zeigen", "Entfernen"])
+        // Zeile „Doppelt“: keine Bezeichnung, „Entfernen“ nur „von Hand“.
+        #expect(titles(.detected, rename: false) == ["Im Finder zeigen"])
+        #expect(titles(.manual, rename: false) == ["Im Finder zeigen", "Entfernen"])
+        let missing = AccountRowMenu.items(origin: .manual, manualPath: "/x", canRename: false, missing: true)
+        #expect(missing.first?.enabled == false, "fehlender Ordner: nicht im Finder zeigbar")
+    }
+
+    @Test func settingsShortTexts() {
+        #expect(UsageStore.missingFolderShort(hidden: false) == "Ordner nicht gefunden. Laufwerk nicht eingehängt?")
+        #expect(UsageStore.missingFolderShort(hidden: true) == "Ordner nicht gefunden.")
+        #expect(AccountSource.Origin.standard.settingsLabel == "Standard")
+        #expect(AccountSource.Origin.detected.settingsLabel == "Automatisch gefunden")
+        #expect(AccountSource.Origin.manual.settingsLabel == "Von Hand")
     }
 }
