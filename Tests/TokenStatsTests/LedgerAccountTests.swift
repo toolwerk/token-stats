@@ -145,6 +145,22 @@ import TokenStatsCore
                                                 counts: TokenCounts(input: 60, output: 7, cacheRead: 40))])
     }
 
+    @Test func codexWithoutCreatorAccountUsesFolder() async throws {
+        let dir = try makeDir()
+        let home = dir.appending(path: ".codex")
+        try write([
+            #"{"type":"session_meta","timestamp":"2026-12-17T12:00:00.000Z","payload":{"id":"x"}}"#,
+            #"{"type":"turn_context","payload":{"model":"gpt-5.5"}}"#,
+            #"{"type":"event_msg","timestamp":"2026-12-17T12:00:01.000Z","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":30,"output_tokens":3}}}}"#,
+        ], to: home.appending(path: "sessions/2026/12/17/rollout-old.jsonl"))
+        let ledger = try UsageLedger(url: dir.appending(path: "usage.sqlite"))
+        await ledger.scan(roots(codex: [home], owners: [(home, codexAccount)]))
+
+        let rows = await ledger.accountRows(provider: "codex", from: "2026-12-17", through: "2026-12-17")
+        #expect(rows == [UsageLedger.AccountRow(day: "2026-12-17", account: codexAccount, model: "gpt-5.5",
+                                                counts: TokenCounts(input: 30, output: 3))])
+    }
+
     // MARK: Regel 2: Subagent
 
     @Test func subagentInheritsParentSession() async throws {

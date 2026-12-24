@@ -451,6 +451,12 @@ Modell und Tokenart mehr hat als das neu Eingelesene, zählt bei der Abfrage als
 zugeordnet“ – so bleiben Tage erhalten, deren Logs schon gelöscht sind, und kommen später
 Logs dazu, schrumpft der Rest, statt doppelt zu zählen. Sichtbar ist davon noch nichts: Die
 Seite „Verbrauch“ summiert weiter über alle Konten (Anzeige je Konto folgt mit B2).
+Bekannte Randfälle (Sven, 24.12.2026): Wechselt eine Sitzung nach einem Subagenten das Konto,
+zählen dessen Tokens beim späteren Konto, weil der Subagent das zuletzt genannte Konto der
+Elternsitzung erbt. Steht dieselbe Antwort in zwei unterschiedlich zugeordneten Dateien, kann
+sie sich auf zwei Konten verteilen; die Summe stimmt in beiden Fällen, das Zweite löst B2
+(#19). Der Kontoschlüssel steht in `daily.account` ohne Anbieter-Präfix; `c:` kommt erst mit
+dem Übertragungsformat (B3, #20).
 
 **Einstellungen, Kontenabschnitte** (Entwurf und Feldplan vom 27.11.2026, aufgeräumt nach
 dem Entwurf vom 17.12.2026). Eigene Abschnitte „Claude-Konten“, „Codex-Konten“, „Weitere
