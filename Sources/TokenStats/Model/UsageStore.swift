@@ -205,7 +205,17 @@ final class UsageStore {
         let visible = installedProviders
         let claude = visible.compactMap { ($0 as? ClaudeProvider)?.projectsDirectory }
         let codex = visible.compactMap { ($0 as? CodexProvider)?.homeDirectory }
-        return UsageLedger.Roots(claude: claude, codex: codex)
+        var roots = UsageLedger.Roots(claude: claude, codex: codex)
+        // Besitzer der Ordner aus allen erkannten Konten, auch ausgeblendeten und doppelten:
+        // Teilt ein ausgeblendetes Konto den Ordner, ist er nicht eindeutig (Konzept §2.3).
+        for entry in entries {
+            if let claude = entry.provider as? ClaudeProvider {
+                roots.addOwner(claude.projectsDirectory, account: claude.source.usageKey)
+            } else if let codex = entry.provider as? CodexProvider {
+                roots.addOwner(codex.homeDirectory, account: codex.source.usageKey)
+            }
+        }
+        return roots
     }
 
     func provider(id: String) -> (any UsageProvider)? {

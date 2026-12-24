@@ -54,11 +54,15 @@ hängt dann den Anmeldeeintrag „Bei Anmeldung starten“ auf die Kopie um.
 Die App cacht den letzten Stand in `~/Library/Application Support/TokenStats/state.json`
 und fragt nach einem Neustart erst nach Ablauf des Intervalls wieder ab — häufiges
 `make run` verbraucht also kein Rate-Limit. Das Verbrauchs-Aggregat liegt daneben in
-`usage.sqlite`; löschen erzwingt ein komplettes Neueinlesen (~40 s).
+`usage.sqlite`; löschen erzwingt ein komplettes Neueinlesen (~40 s) und verliert Tage, deren
+Logs schon weg sind. Der Wechsel von Schema 2 auf 3 (Konto im Schlüssel) liest ebenfalls
+einmal neu ein, behält das alte Aggregat aber als `legacy_daily`.
 
 Windows-Port (.NET 10, WPF) in `windows/`: `dotnet test` und `.\publish.ps1` dort, Details
 in [windows/README.md](windows/README.md). Änderungen an Parsern, Formaten oder Texten
-gehören in beide Fassungen.
+gehören in beide Fassungen. Bewusste Ausnahme: die Kontozuordnung im Verbrauchs-Aggregat
+(Schema 3, `UsageAccountKey`, Issue #18) gibt es vorerst nur auf dem Mac; Windows und Linux
+bekommen sie mit dem Rust-Kern (Konzept `docs/konzept-nextcloud-abgleich.md`, C1).
 Linux-Widgets in `linux/` (`plasma/` QML + Python-Backend, `gtk/` Python/GTK3): nur Claude Code, lesen die Preistabelle
 aus `Sources/TokenStats/Resources/pricing.json`, Details in [linux/README.md](linux/README.md).
 
