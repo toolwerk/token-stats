@@ -760,13 +760,26 @@ selbst und fragt keinen Anbieter ab – es hat weder Zugangsdaten noch Logs.
   „keine Cloud“ für Nutzer ohne iPhone weiter gilt. Ausgegraut, wenn der Build keine
   iCloud-Berechtigung trägt (Prüfung per `SecTaskCopyValueForEntitlement`, weil
   `CKContainer` sonst abbricht).
-- **iCloud nur auf Wunsch im Build:** `make build ICLOUD=1` nimmt
-  `Config/TokenStats-iCloud.entitlements`. Nicht Standard, weil Xcode für iCloud ein
-  Provisioning-Profil verlangt – für Developer ID eines mit iCloud-Capability, das als
-  `embedded.provisionprofile` in die App kommt. Der DMG-Weg ohne Store bleibt damit
-  möglich; der Container `iCloud.de.mahype.TokenStats` muss einmal im Developer-Portal
-  angelegt werden, das CloudKit-Schema entsteht beim ersten Schreiben (Development) und
-  wird vor dem Release nach Production übernommen.
+- **iCloud im Release immer, im Debug-Build auf Wunsch:** iCloud verlangt ein
+  Provisioning-Profil, das als `embedded.provisionprofile` in die App kommt; der DMG-Weg ohne
+  Store bleibt damit möglich. `make release` nimmt das Developer-ID-Profil „Mac Team Direct
+  Provisioning Profile: de.mahype.TokenStats“ (Xcode-verwaltet, angelegt beim ersten
+  Developer-ID-Export) und signiert die App danach mit `Config/TokenStats-iCloud.entitlements`
+  neu (`Scripts/embed-icloud.sh`) – xcodebuild nimmt Xcode-verwaltete Profile bei manueller
+  Signierung nicht an, automatische Signierung bräuchte einen registrierten Mac. `ICLOUD=0`
+  baut ohne. `make build ICLOUD=1` braucht ein Development-Profil für die Debug-Kennung.
+  Die Entitlements der App sind eingecheckt und über `TOKENSTATS_APP_ENTITLEMENTS` nur für
+  die App umschaltbar, die Widget-Erweiterung behält ihre.
+  Entschieden 17.12.2026: Es bleibt bei diesem Skript, kein von Hand angelegtes Profil im
+  Portal (das wäre der Weg über die normale Xcode-Signierung).
+- **CloudKit-Umgebung:** Developer-ID-Apps sprechen immer **Production** an. Production legt
+  keine Record-Typen beim ersten Schreiben an; das Schema (`Config/CloudKit-Schema.ckdb`,
+  Record-Typ `Snapshot`) muss in Development stehen und nach Production übernommen sein,
+  bevor ein Release-Mac schreiben kann. Development-Builds (iOS aus Xcode) nutzen
+  Development, TestFlight und App Store Production. Entschieden 17.12.2026: `Snapshot` geht nach
+  Production, sobald es in Development steht und dort getestet ist. Die Übernahme geschieht
+  im CloudKit-Dashboard („Deploy Schema Changes…“); `cktool` kann das Schema nur in
+  Development einspielen und prüfen.
 - **App:** Target `TokenStatsiOS` aus `TokenStatsCore`, TabView „Limits“ (Abschnitt je
   Mac, darin je Anbieter Kopf, Meter mit Pace-Marke, Extras) und „Verbrauch“ (Zeitraum,
   Anbieter, „Alle Macs“ zusammengerechnet plus Abschnitt je Mac, Tagesdiagramm, Modelle).
@@ -816,9 +829,11 @@ Claude-Account-Wechsel, optional Verbrauchs-Sync über iCloud Drive zwischen meh
 - Signierung/Notarisierung und Verteilweg (direktes `.app`, Homebrew Cask?).
 - Widgets im Release noch nicht geprüft: Ob Notarisierung und Sparkle-Nachsignierung die
   Erweiterung mit App-Group-Entitlement durchwinken, zeigt erst das nächste `make release`.
-- iCloud-Weg nicht live geprüft: braucht den Container im Developer-Portal, ein
-  Developer-ID-Profil mit iCloud für den Mac und TestFlight für das iPhone. Geprüft sind
-  Umwandlung und Cache (Tests) sowie die iOS-App im Simulator mit Demo-Werten.
+- iCloud-Weg teilweise eingerichtet (17.12.2026): Container `iCloud.de.mahype.TokenStats`,
+  iCloud-Capability und Developer-ID-Profil für `de.mahype.TokenStats` angelegt, Release-Build
+  trägt die Berechtigung und startet. Offen: App Group `group.de.mahype.TokenStats` für die
+  iOS-App (Developer-Portal), CloudKit-Schema in Development anlegen und nach Production
+  übernehmen, Ende-zu-Ende-Test Mac → iPhone, TestFlight.
 - Prüfen, ob eine bestehende App genügt, bevor gebaut wird: Claude Tracker,
   ClaudeUsageBar, claude-codex-limits, ClaudeMeter, Usagebar, SessionWatcher.
   Eigenbau lohnt vor allem wegen der Multi-Provider-Breite und der Verbrauchsseite.

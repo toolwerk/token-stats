@@ -13,8 +13,9 @@ public enum SnapshotCloud {
     public static let subscriptionID = "snapshots-changed"
 
     /// Ob dieser Build die iCloud-Berechtigung trägt. Ohne sie bricht `CKContainer` beim ersten
-    /// Zugriff ab, darum wird vorher geprüft. Auf dem Mac kommt sie nur mit `make build ICLOUD=1`
-    /// bzw. einem Developer-ID-Profil ins Bundle; iOS-Builds tragen sie immer.
+    /// Zugriff ab, darum wird vorher geprüft. Auf dem Mac tragen sie Release-Builds (`make release`
+    /// bettet das Developer-ID-Profil ein, außer mit `ICLOUD=0`) und Debug-Builds mit
+    /// `make build ICLOUD=1`; iOS-Builds tragen sie immer.
     public static var isEntitled: Bool {
         #if os(macOS)
         guard let task = SecTaskCreateFromSelf(nil),
