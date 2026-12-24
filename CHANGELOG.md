@@ -3,6 +3,12 @@
 Jede Version hat einen Abschnitt `## X.Y.Z`. `make publish` übernimmt ihn als Text für
 das GitHub-Release und für den Update-Dialog in der App.
 
+## Unveröffentlicht
+
+- **iCloud fürs iPhone eingeschaltet:** Release-Builds tragen jetzt die iCloud-Berechtigung,
+  der Schalter „Stand nach iCloud übertragen“ (Einstellungen → iPhone) ist nicht mehr
+  ausgegraut. Standard bleibt aus.
+
 ## 0.5.0
 
 - **Mehrere Konten je Anbieter:** Wer zwei Claude- oder Codex-Abos hat (etwa privat und

@@ -48,11 +48,10 @@ targets:
       - package: TokenStatsCore
       - target: TokenStatsWidgets
     # Die App bleibt ohne Sandbox, weil sie Schlüsselbund und ~/.claude, ~/.codex lesen muss.
-    # XcodeGen schreibt die Entitlements-Datei bei jedem Lauf neu, darum steht der Inhalt hier.
-    entitlements:
-      path: Config/TokenStats.entitlements
-      properties:
-        com.apple.security.application-groups: ["$(APP_GROUP)"]
+    # Ihre Entitlements stehen – anders als bei den übrigen Targets – als eingecheckte Dateien in
+    # Config/ (TokenStats.entitlements: nur App Group; TokenStats-iCloud.entitlements: dazu
+    # iCloud), weil XcodeGen sonst CODE_SIGN_ENTITLEMENTS fest setzt und `ICLOUD=1` sie nicht
+    # nur für die App umschalten könnte.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: de.mahype.TokenStats
@@ -65,6 +64,13 @@ targets:
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
         INFOPLIST_KEY_NSHumanReadableCopyright: ""
         ENABLE_APP_SANDBOX: NO
+        # iCloud (Issue #11) nur für die App, nicht für die Widget-Erweiterung: `make … ICLOUD=1`
+        # setzt diese beiden Variablen statt CODE_SIGN_ENTITLEMENTS/PROVISIONING_PROFILE_SPECIFIER,
+        # die auf der Kommandozeile für alle Targets gälten.
+        TOKENSTATS_APP_ENTITLEMENTS: Config/TokenStats.entitlements
+        TOKENSTATS_APP_PROFILE: ""
+        CODE_SIGN_ENTITLEMENTS: "$(TOKENSTATS_APP_ENTITLEMENTS)"
+        PROVISIONING_PROFILE_SPECIFIER: "$(TOKENSTATS_APP_PROFILE)"
       # Eigene Kennung für Debug: Sonst verdrängt jeder Worktree-Build die installierte App
       # samt Widget-Erweiterung bei LaunchServices/pluginkit (gleiche Bundle-ID, anderer Pfad).
       configs:
